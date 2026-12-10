@@ -6,17 +6,17 @@ class Net2rust < Formula
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/adpaolucci/net2rust/releases/download/v0.1.0/net2rust-aarch64-apple-darwin.tar.gz"
+      url "https://github.com/TitanHold/net2rust/releases/download/v0.1.0/net2rust-aarch64-apple-darwin.tar.gz"
       sha256 "0000000000000000000000000000000000000000000000000000000000000000"
     else
-      url "https://github.com/adpaolucci/net2rust/releases/download/v0.1.0/net2rust-x86_64-apple-darwin.tar.gz"
+      url "https://github.com/TitanHold/net2rust/releases/download/v0.1.0/net2rust-x86_64-apple-darwin.tar.gz"
       sha256 "0000000000000000000000000000000000000000000000000000000000000000"
     end
   end
 
   on_linux do
     if Hardware::CPU.intel?
-      url "https://github.com/adpaolucci/net2rust/releases/download/v0.1.0/net2rust-x86_64-unknown-linux-gnu.tar.gz"
+      url "https://github.com/TitanHold/net2rust/releases/download/v0.1.0/net2rust-x86_64-unknown-linux-gnu.tar.gz"
       sha256 "0000000000000000000000000000000000000000000000000000000000000000"
     end
   end

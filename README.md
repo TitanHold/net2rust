@@ -1,6 +1,6 @@
 # `net2rust` — 55-Tool Pure-Rust Network Diagnostics, ETW Capture, LAN, OSINT & Wi-Fi/BLE Suite
 
-Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentation: https://guap.ca/net2rust/**](https://guap.ca/net2rust/) • [**Project Wiki**](https://github.com/adpaolucci/net2rust/wiki)
+Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentation: https://guap.ca/net2rust/**](https://guap.ca/net2rust/) • [**Project Wiki**](https://github.com/TitanHold/net2rust/wiki)
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Rust: 2024](https://img.shields.io/badge/Rust-2024%20(1.89%2B)-orange.svg)](Cargo.toml)
@@ -12,7 +12,7 @@ Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentatio
 
 Ready-to-submit **WinGet** & **Homebrew** manifests live in [`packaging/`](packaging/README.md).
 
-**`net2rust`** is a memory-safe, credential-free 55-tool network diagnostics, packet telemetry, LAN discovery, OSINT, and Wi-Fi/Bluetooth suite written in Rust (Edition 2024, MSRV `1.89`) on top of [`guap-kit`](https://github.com/adpaolucci/guap-kit):
+**`net2rust`** is a memory-safe, credential-free 55-tool network diagnostics, packet telemetry, LAN discovery, OSINT, and Wi-Fi/Bluetooth suite written in Rust (Edition 2024, MSRV `1.89`) on top of [`guap-kit`](https://github.com/TitanHold/guap-kit):
 1. **`net2rust-win32`** (**WinSafe `0.0.29`**) — Native zero-GPU Win32 Common Controls console (`LVS_OWNERDATA` virtual grid, ComCtl v6, Per-Monitor DPI v2).
 2. **`net2rust-iced`** (**Iced `0.14`**) — Cross-platform retained-mode GUI (`wgpu` + `tiny-skia` CPU fallback).
 3. **`net2rust`** — Unified CLI exposing all 55 subcommands, `--offline` fixture/PCAP/PCAPNG/ETL playback, `GuapQuery` filter/sort, and `guap-export` Merkle custody reports.
@@ -194,17 +194,17 @@ Emitted binaries in `target/release/`:
 
 ## Wiki Documentation
 
-Explore the full [`net2rust` Project Wiki](https://github.com/adpaolucci/net2rust/wiki):
-- [Architecture](https://github.com/adpaolucci/net2rust/wiki/Architecture)
-- [Network Capture, OSINT, Radio & 55-Tool Matrix](https://github.com/adpaolucci/net2rust/wiki/Network-Capture-OSINT-Radio-and-55-Tool-Matrix)
-- [CLI Reference](https://github.com/adpaolucci/net2rust/wiki/CLI-Reference)
-- [Dual-GUI Guide (Win32 & Iced)](https://github.com/adpaolucci/net2rust/wiki/Dual-GUI-Guide)
-- [GUI Framework Decision & Comparison](https://github.com/adpaolucci/net2rust/wiki/GUI-Framework-Decision-and-Comparison)
-- [MCP Server Guide](https://github.com/adpaolucci/net2rust/wiki/MCP-Server-Guide)
-- [Reports & Forensic Exports](https://github.com/adpaolucci/net2rust/wiki/Reports-and-Forensic-Exports)
-- [Validation Rules & Status Codes](https://github.com/adpaolucci/net2rust/wiki/Validation-Rules-and-Status-Codes)
-- [Building, Testing & CI/CD](https://github.com/adpaolucci/net2rust/wiki/Building-Testing-and-CI-CD)
-- [Security & Stability](https://github.com/adpaolucci/net2rust/wiki/Security-and-Stability)
+Explore the full [`net2rust` Project Wiki](https://github.com/TitanHold/net2rust/wiki):
+- [Architecture](https://github.com/TitanHold/net2rust/wiki/Architecture)
+- [Network Capture, OSINT, Radio & 55-Tool Matrix](https://github.com/TitanHold/net2rust/wiki/Network-Capture-OSINT-Radio-and-55-Tool-Matrix)
+- [CLI Reference](https://github.com/TitanHold/net2rust/wiki/CLI-Reference)
+- [Dual-GUI Guide (Win32 & Iced)](https://github.com/TitanHold/net2rust/wiki/Dual-GUI-Guide)
+- [GUI Framework Decision & Comparison](https://github.com/TitanHold/net2rust/wiki/GUI-Framework-Decision-and-Comparison)
+- [MCP Server Guide](https://github.com/TitanHold/net2rust/wiki/MCP-Server-Guide)
+- [Reports & Forensic Exports](https://github.com/TitanHold/net2rust/wiki/Reports-and-Forensic-Exports)
+- [Validation Rules & Status Codes](https://github.com/TitanHold/net2rust/wiki/Validation-Rules-and-Status-Codes)
+- [Building, Testing & CI/CD](https://github.com/TitanHold/net2rust/wiki/Building-Testing-and-CI-CD)
+- [Security & Stability](https://github.com/TitanHold/net2rust/wiki/Security-and-Stability)
 
 ## License
 
