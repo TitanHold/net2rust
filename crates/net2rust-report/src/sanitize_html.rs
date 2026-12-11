@@ -1,4 +1,4 @@
-//! Escaped `<keyMaterial>` string sanitizer and streaming HTML attribute/fragment R4 sanitizer.
+//! Escaped R4 XML tag string sanitizer and streaming HTML attribute/fragment R4 sanitizer.
 
 use serde_json::Value;
 

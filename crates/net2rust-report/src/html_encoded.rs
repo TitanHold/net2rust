@@ -1,4 +1,4 @@
-//! HTML-entity-encoded JSON/quote/keyMaterial detectors and HTML tag attribute verification.
+//! HTML-entity-encoded JSON/quote/R4-tag detectors and HTML tag attribute verification.
 
 use super::*;
 

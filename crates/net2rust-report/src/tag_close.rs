@@ -1,4 +1,4 @@
-//! Cached quote-aware XML/HTML tag-close and closing `<keyMaterial>` tag scanners.
+//! Cached quote-aware XML/HTML tag-close and closing R4 XML tag scanners.
 
 use super::*;
 
