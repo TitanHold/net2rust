@@ -180,6 +180,7 @@ pub(crate) fn to_wide_null(s: &str) -> Vec<u16> {
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
+// SAFETY: Caller must pass either a null `PWSTR` or a valid pointer to a NUL-terminated UTF-16 buffer alive for the call.
 pub(crate) unsafe fn pwstr_to_string(ptr: windows::core::PWSTR) -> String {
     if ptr.is_null() {
         return String::new();

@@ -204,6 +204,7 @@ mod win32_dns {
                 }
             }
             IpAddr::V6(v6) => {
+                // SAFETY: `SOCKADDR_IN6` is a plain `#[repr(C)]` POD Winsock struct for which an all-zero bit pattern is valid.
                 let mut sin6: SOCKADDR_IN6 = unsafe { zeroed() };
                 sin6.sin6_family = AF_INET6;
                 sin6.sin6_addr = IN6_ADDR {

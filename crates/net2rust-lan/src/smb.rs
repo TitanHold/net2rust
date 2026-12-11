@@ -291,7 +291,9 @@ mod win32_smb {
                     // SAFETY: `PWSTR` fields inside `SHARE_INFO_2` are valid within `buf_ptr`.
                     // R4 INVARIANT: `item.shi2_passwd` is intentionally untouched and never read.
                     let share_name = unsafe { pwstr_to_string(item.shi2_netname) };
+                    // SAFETY: `item.shi2_remark` is either null or a NUL-terminated UTF-16 string inside `buf_ptr`.
                     let remark = unsafe { pwstr_to_string(item.shi2_remark) };
+                    // SAFETY: `item.shi2_path` is either null or a NUL-terminated UTF-16 string inside `buf_ptr`.
                     let local_path_raw = unsafe { pwstr_to_string(item.shi2_path) };
                     let local_path = if local_path_raw.is_empty() {
                         None
@@ -358,6 +360,7 @@ mod win32_smb {
                 for item in slice {
                     // SAFETY: `PWSTR` fields inside `SHARE_INFO_1` are valid within `buf_ptr`.
                     let share_name = unsafe { pwstr_to_string(item.shi1_netname) };
+                    // SAFETY: `item.shi1_remark` is either null or a NUL-terminated UTF-16 string inside `buf_ptr`.
                     let remark = unsafe { pwstr_to_string(item.shi1_remark) };
                     out.push(ShareRecord {
                         server: host.clone(),
@@ -455,8 +458,11 @@ mod win32_smb {
                 }
                 // SAFETY: Strings referenced by `nr` live inside `buf`.
                 let remote = unsafe { pwstr_to_string(nr.lpRemoteName) };
+                // SAFETY: `nr.lpLocalName` is either null or a NUL-terminated UTF-16 string inside `buf`.
                 let local = unsafe { pwstr_to_string(nr.lpLocalName) };
+                // SAFETY: `nr.lpComment` is either null or a NUL-terminated UTF-16 string inside `buf`.
                 let comment = unsafe { pwstr_to_string(nr.lpComment) };
+                // SAFETY: `nr.lpProvider` is either null or a NUL-terminated UTF-16 string inside `buf`.
                 let provider = unsafe { pwstr_to_string(nr.lpProvider) };
 
                 if !remote.is_empty() && nr.dwDisplayType != RESOURCEDISPLAYTYPE_GENERIC {
@@ -552,6 +558,7 @@ mod win32_smb {
                 for item in slice {
                     // SAFETY: `PWSTR` fields inside `FILE_INFO_3` point within `buf_ptr`.
                     let pathname = unsafe { pwstr_to_string(item.fi3_pathname) };
+                    // SAFETY: `item.fi3_username` is either null or a NUL-terminated UTF-16 string inside `buf_ptr`.
                     let username = unsafe { pwstr_to_string(item.fi3_username) };
                     out.push(OpenFileRecord {
                         file_id: u64::from(item.fi3_id),
