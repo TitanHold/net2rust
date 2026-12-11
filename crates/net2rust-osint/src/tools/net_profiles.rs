@@ -505,25 +505,31 @@ pub mod win32_backend {
                     continue;
                 };
                 let guid = guid_to_braced_upper(&guid_raw);
+                // SAFETY: `net` is a live `INetwork` interface in the active multithreaded COM apartment.
                 let name = unsafe { net.GetName() }
                     .ok()
                     .and_then(|b| String::try_from(&b).ok())
                     .unwrap_or_else(|| guid.clone());
+                // SAFETY: `net` is a live `INetwork` interface in the active multithreaded COM apartment.
                 let desc = unsafe { net.GetDescription() }
                     .ok()
                     .and_then(|b| String::try_from(&b).ok())
                     .unwrap_or_default();
+                // SAFETY: `net` is a live `INetwork` interface in the active multithreaded COM apartment.
                 let category = unsafe { net.GetCategory() }
                     .map(category_from_nlm)
                     .unwrap_or("Public")
                     .to_string();
+                // SAFETY: `net` is a live `INetwork` interface in the active multithreaded COM apartment.
                 let connected = unsafe { net.IsConnected() }.map(|b| b.as_bool()).unwrap_or(false);
+                // SAFETY: `net` is a live `INetwork` interface in the active multithreaded COM apartment.
                 let connectivity_flags = unsafe { net.GetConnectivity() }.map(|c| c.0 as u32).unwrap_or(0);
 
                 let mut c_lo = 0u32;
                 let mut c_hi = 0u32;
                 let mut conn_lo = 0u32;
                 let mut conn_hi = 0u32;
+                // SAFETY: `net` is a live `INetwork` interface and all four `u32` out-pointers reference valid stack locals.
                 let com_last_conn: Option<DateTime<Utc>> =
                     if unsafe { net.GetTimeCreatedAndConnected(&mut c_lo, &mut c_hi, &mut conn_lo, &mut conn_hi) }
                         .is_ok()
@@ -611,6 +617,7 @@ pub mod win32_backend {
                         break;
                     }
                     if let Some(net) = slot[0].take()
+                        // SAFETY: `net` is a valid `INetwork` interface yielded by `IEnumNetworks::Next`.
                         && let Ok(bstr) = unsafe { net.GetName() }
                         && let Ok(name) = String::try_from(&bstr)
                         && name.eq_ignore_ascii_case(wanted)
@@ -626,6 +633,7 @@ pub mod win32_backend {
             let profile_guid_raw = unsafe { target_net.GetNetworkId() }
                 .map_err(|e| NetError::Internal(format!("INetwork::GetNetworkId failed: {e}")))?;
             let profile_guid = guid_to_braced_upper(&profile_guid_raw);
+            // SAFETY: `target_net` is a valid COM `INetwork` instance in the active multithreaded COM apartment.
             let profile_name = unsafe { target_net.GetName() }
                 .ok()
                 .and_then(|b| String::try_from(&b).ok())

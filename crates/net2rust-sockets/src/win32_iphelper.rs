@@ -46,6 +46,7 @@ struct MibTableGuard<T>(*mut T);
 impl<T> Drop for MibTableGuard<T> {
     fn drop(&mut self) {
         if !self.0.is_null() {
+            // SAFETY: `self.0` was allocated by an IP Helper table API (`GetIfTable2`, `GetIpForwardTable2`, `GetIpNetTable2`, `GetIpPathTable`).
             unsafe {
                 FreeMibTable(self.0.cast::<c_void>());
             }
@@ -69,6 +70,7 @@ fn map_win32_err(code: u32, context: &str) -> NetError {
 
 /// Validate checked byte bounds for a Win32 `GetExtended*Table` flexible-array buffer
 /// and return a slice without creating a `&Table` reference (preserving `[Row; 1]` provenance).
+// SAFETY: Caller must ensure `rows_ptr` points to `table_offset` bytes inside `buf`, is aligned for `Row`, and `buf` holds initialized `Row` items up to `num_entries`.
 unsafe fn extended_table_rows<Row>(buf: &[u64], num_entries: u32, table_offset: usize, rows_ptr: *const Row) -> &[Row] {
     let count = num_entries as usize;
     if count == 0 {
@@ -83,6 +85,7 @@ unsafe fn extended_table_rows<Row>(buf: &[u64], num_entries: u32, table_offset: 
     if bytes_needed > buf.len().saturating_mul(8) {
         return &[];
     }
+    // SAFETY: `bytes_needed <= buf.len() * 8` guarantees `count` initialized `Row` items fit inside `buf` starting at aligned `rows_ptr`.
     unsafe { std::slice::from_raw_parts(rows_ptr, count) }
 }
 
@@ -93,8 +96,11 @@ macro_rules! extended_table_slice {
             &[][..]
         } else {
             let tbl_ptr = buf.as_ptr().cast::<$table_ty>();
+            // SAFETY: `buf` is 8-byte aligned and verified >= `size_of::<$table_ty>()`, so `dwNumEntries` is in-bounds and aligned.
             let count = unsafe { std::ptr::addr_of!((*tbl_ptr).dwNumEntries).read() };
+            // SAFETY: `addr_of!((*tbl_ptr).table)` computes the flexible-array field pointer within `buf` without creating a shrinking `&[Row; 1]` reference.
             let rows_ptr = unsafe { std::ptr::addr_of!((*tbl_ptr).table) }.cast::<$row_ty>();
+            // SAFETY: `rows_ptr` is at `offset_of!($table_ty, table)` inside 8-byte-aligned `buf` populated by `GetExtended*Table`.
             unsafe { extended_table_rows::<$row_ty>(buf, count, std::mem::offset_of!($table_ty, table), rows_ptr) }
         }
     }};
@@ -106,11 +112,14 @@ macro_rules! mib_table_slice {
         if tbl_ptr.is_null() {
             &[][..]
         } else {
+            // SAFETY: `tbl_ptr` is non-null and points to an IP Helper MIB table header allocated by `iphlpapi.dll`.
             let count = unsafe { std::ptr::addr_of!((*tbl_ptr).NumEntries).read() } as usize;
             if count == 0 {
                 &[][..]
             } else {
+                // SAFETY: `addr_of!((*tbl_ptr).Table)` projects the trailing flexible array without narrowing provenance to `[Row; 1]`.
                 let rows_ptr = unsafe { std::ptr::addr_of!((*tbl_ptr).Table) }.cast::<$row_ty>();
+                // SAFETY: `iphlpapi.dll` allocates `NumEntries` contiguous `$row_ty` records valid until `FreeMibTable`.
                 unsafe { std::slice::from_raw_parts(rows_ptr, count) }
             }
         }
@@ -124,7 +133,7 @@ fn sockaddr_to_ip(sa: &SOCKET_ADDRESS) -> Option<IpAddr> {
     };
     if addr.is_null() || len < std::mem::size_of::<SOCKADDR>() {
         return None;
-    }
+    };
     // SAFETY: `addr` is non-null and has at least `size_of::<SOCKADDR>()` bytes;
     // `read_unaligned` avoids alignment UB on WinSock `SOCKADDR` pointers.
     let header = unsafe { ptr::read_unaligned(addr) };
@@ -134,6 +143,7 @@ fn sockaddr_to_ip(sa: &SOCKET_ADDRESS) -> Option<IpAddr> {
         }
         // SAFETY: `sa_family == AF_INET` and `len >= size_of::<SOCKADDR_IN>()`.
         let sin = unsafe { ptr::read_unaligned(addr.cast::<SOCKADDR_IN>()) };
+        // SAFETY: `S_un.S_addr` is a `u32` representation of the 4-byte `IN_ADDR` union, valid for all bit patterns.
         let raw = unsafe { sin.sin_addr.S_un.S_addr };
         Some(IpAddr::V4(Ipv4Addr::from(raw.to_ne_bytes())))
     } else if header.sa_family == AF_INET6 {
@@ -142,6 +152,7 @@ fn sockaddr_to_ip(sa: &SOCKET_ADDRESS) -> Option<IpAddr> {
         }
         // SAFETY: `sa_family == AF_INET6` and `len >= size_of::<SOCKADDR_IN6>()`.
         let sin6 = unsafe { ptr::read_unaligned(addr.cast::<SOCKADDR_IN6>()) };
+        // SAFETY: `u.Byte` is the `[u8; 16]` representation of the `IN6_ADDR` union, valid for all bit patterns.
         let bytes = unsafe { sin6.sin6_addr.u.Byte };
         Some(IpAddr::V6(Ipv6Addr::from(bytes)))
     } else {
@@ -150,11 +161,14 @@ fn sockaddr_to_ip(sa: &SOCKET_ADDRESS) -> Option<IpAddr> {
 }
 
 pub(crate) fn sockaddr_inet_to_ip(addr: &SOCKADDR_INET) -> IpAddr {
+    // SAFETY: `si_family` sits at offset 0 across every variant of the `SOCKADDR_INET` C union.
     let family = unsafe { addr.si_family };
     if family == AF_INET {
+        // SAFETY: `si_family == AF_INET` selects the `Ipv4` union arm, and `S_un.S_addr` is a plain `u32`.
         let raw = unsafe { addr.Ipv4.sin_addr.S_un.S_addr };
         IpAddr::V4(Ipv4Addr::from(raw.to_ne_bytes()))
     } else if family == AF_INET6 {
+        // SAFETY: `si_family == AF_INET6` selects the `Ipv6` union arm, and `u.Byte` is a plain `[u8; 16]`.
         let bytes = unsafe { addr.Ipv6.sin6_addr.u.Byte };
         IpAddr::V6(Ipv6Addr::from(bytes))
     } else {
@@ -187,6 +201,7 @@ fn ip_to_sockaddr_inet(ip: IpAddr) -> SOCKADDR_INET {
 
 fn luid_to_alias(luid: &NET_LUID_LH) -> Option<String> {
     let mut buf = [0u16; 257];
+    // SAFETY: `luid` is a valid `NET_LUID_LH` reference and `buf` holds `NDIS_IF_MAX_STRING_SIZE + 1` (257) UTF-16 code units.
     let rc = unsafe { ConvertInterfaceLuidToAlias(luid, &mut buf) };
     if rc == NO_ERROR {
         let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
@@ -201,6 +216,7 @@ fn query_extended_tcp_bytes(family: u32) -> NetResult<Vec<u64>> {
     let mut aligned = vec![0u64; 1024];
     let mut size = (aligned.len() * 8) as u32;
     for _ in 0..8 {
+        // SAFETY: `aligned` is 8-byte aligned and holds `size` writable bytes (`aligned.len() * 8`).
         let rc = unsafe {
             GetExtendedTcpTable(
                 Some(aligned.as_mut_ptr().cast::<c_void>()),
@@ -231,6 +247,7 @@ fn query_extended_udp_bytes(family: u32) -> NetResult<Vec<u64>> {
     let mut aligned = vec![0u64; 512];
     let mut size = (aligned.len() * 8) as u32;
     for _ in 0..8 {
+        // SAFETY: `aligned` is 8-byte aligned and holds `size` writable bytes (`aligned.len() * 8`).
         let rc = unsafe {
             GetExtendedUdpTable(
                 Some(aligned.as_mut_ptr().cast::<c_void>()),
@@ -277,9 +294,11 @@ fn query_tcp4_estats(
     };
     let mut rw = TCP_ESTATS_DATA_RW_v0::default();
     let mut rod = TCP_ESTATS_DATA_ROD_v0::default();
+    // SAFETY: `rw` is a valid initialized `#[repr(C)]` `TCP_ESTATS_DATA_RW_v0` local viewed as mutable bytes for FFI output.
     let rw_slice = unsafe {
         std::slice::from_raw_parts_mut((&raw mut rw).cast::<u8>(), std::mem::size_of::<TCP_ESTATS_DATA_RW_v0>())
     };
+    // SAFETY: `rod` is a valid initialized `#[repr(C)]` `TCP_ESTATS_DATA_ROD_v0` local viewed as mutable bytes for FFI output.
     let rod_slice = unsafe {
         std::slice::from_raw_parts_mut(
             (&raw mut rod).cast::<u8>(),
@@ -287,6 +306,7 @@ fn query_tcp4_estats(
         )
     };
 
+    // SAFETY: `row`, `rw_slice`, and `rod_slice` match `TcpConnectionEstatsData` v0 struct layouts and sizes.
     let rc = unsafe {
         GetPerTcpConnectionEStats(
             &row,
@@ -305,16 +325,19 @@ fn query_tcp4_estats(
 
     if *allow_enable && !rw.EnableCollection {
         let enable_rw = TCP_ESTATS_DATA_RW_v0 { EnableCollection: true };
+        // SAFETY: `enable_rw` is an initialized stack `TCP_ESTATS_DATA_RW_v0` borrowed immutably as its byte representation.
         let enable_slice = unsafe {
             std::slice::from_raw_parts(
                 (&raw const enable_rw).cast::<u8>(),
                 std::mem::size_of::<TCP_ESTATS_DATA_RW_v0>(),
             )
         };
+        // SAFETY: `row` and `enable_slice` match `TcpConnectionEstatsData` v0 input requirements.
         let set_rc = unsafe { SetPerTcpConnectionEStats(&row, TcpConnectionEstatsData, enable_slice, 0, 0) };
         if set_rc == ERROR_ACCESS_DENIED.0 || set_rc == ERROR_ELEVATION_REQUIRED.0 {
             *allow_enable = false;
         } else if set_rc == NO_ERROR.0 {
+            // SAFETY: `row`, `rw_slice`, and `rod_slice` remain uniquely borrowed stack buffers sized for `TcpConnectionEstatsData` v0.
             let rc2 = unsafe {
                 GetPerTcpConnectionEStats(
                     &row,
@@ -364,9 +387,11 @@ fn query_tcp6_estats(
     };
     let mut rw = TCP_ESTATS_DATA_RW_v0::default();
     let mut rod = TCP_ESTATS_DATA_ROD_v0::default();
+    // SAFETY: `rw` is a valid initialized `#[repr(C)]` `TCP_ESTATS_DATA_RW_v0` local viewed as mutable bytes for FFI output.
     let rw_slice = unsafe {
         std::slice::from_raw_parts_mut((&raw mut rw).cast::<u8>(), std::mem::size_of::<TCP_ESTATS_DATA_RW_v0>())
     };
+    // SAFETY: `rod` is a valid initialized `#[repr(C)]` `TCP_ESTATS_DATA_ROD_v0` local viewed as mutable bytes for FFI output.
     let rod_slice = unsafe {
         std::slice::from_raw_parts_mut(
             (&raw mut rod).cast::<u8>(),
@@ -374,6 +399,7 @@ fn query_tcp6_estats(
         )
     };
 
+    // SAFETY: `row`, `rw_slice`, and `rod_slice` match `TcpConnectionEstatsData` v0 struct layouts and sizes for IPv6.
     let rc = unsafe {
         GetPerTcp6ConnectionEStats(
             &row,
@@ -392,16 +418,19 @@ fn query_tcp6_estats(
 
     if *allow_enable && !rw.EnableCollection {
         let enable_rw = TCP_ESTATS_DATA_RW_v0 { EnableCollection: true };
+        // SAFETY: `enable_rw` is an initialized stack `TCP_ESTATS_DATA_RW_v0` borrowed immutably as its byte representation.
         let enable_slice = unsafe {
             std::slice::from_raw_parts(
                 (&raw const enable_rw).cast::<u8>(),
                 std::mem::size_of::<TCP_ESTATS_DATA_RW_v0>(),
             )
         };
+        // SAFETY: `row` and `enable_slice` match `TcpConnectionEstatsData` v0 input requirements for IPv6.
         let set_rc = unsafe { SetPerTcp6ConnectionEStats(&row, TcpConnectionEstatsData, enable_slice, 0, 0) };
         if set_rc == ERROR_ACCESS_DENIED.0 || set_rc == ERROR_ELEVATION_REQUIRED.0 {
             *allow_enable = false;
         } else if set_rc == NO_ERROR.0 {
+            // SAFETY: `row`, `rw_slice`, and `rod_slice` remain uniquely borrowed stack buffers sized for `TcpConnectionEstatsData` v0.
             let rc2 = unsafe {
                 GetPerTcp6ConnectionEStats(
                     &row,
@@ -586,6 +615,7 @@ pub fn query_counters_snapshot_live(captured_at_ns: u64) -> NetResult<CounterSna
 
     for (af, suffix) in families {
         let mut ip = MIB_IPSTATS_LH::default();
+        // SAFETY: `ip` is a valid initialized `MIB_IPSTATS_LH` stack struct and `af` is `AF_INET` or `AF_INET6`.
         if unsafe { GetIpStatisticsEx(&mut ip, af) } == NO_ERROR.0 {
             let prefix = if suffix == "v4" { "IPv4" } else { "IPv6" };
             let group = prefix.to_string();
@@ -648,6 +678,7 @@ pub fn query_counters_snapshot_live(captured_at_ns: u64) -> NetResult<CounterSna
         }
 
         let mut tcp = MIB_TCPSTATS_LH::default();
+        // SAFETY: `tcp` is a valid initialized `MIB_TCPSTATS_LH` stack struct and `af` is `AF_INET` or `AF_INET6`.
         if unsafe { GetTcpStatisticsEx(&mut tcp, af) } == NO_ERROR.0 {
             let group = "TCP".to_string();
             let prefix = if suffix == "v4" { "TCPv4" } else { "TCPv6" };
@@ -724,6 +755,7 @@ pub fn query_counters_snapshot_live(captured_at_ns: u64) -> NetResult<CounterSna
         }
 
         let mut udp = MIB_UDPSTATS::default();
+        // SAFETY: `udp` is a valid initialized `MIB_UDPSTATS` stack struct and `af` is `AF_INET` or `AF_INET6`.
         if unsafe { GetUdpStatisticsEx(&mut udp, af) } == NO_ERROR.0 {
             let group = "UDP".to_string();
             let prefix = if suffix == "v4" { "UDPv4" } else { "UDPv6" };
@@ -758,6 +790,7 @@ pub fn query_counters_snapshot_live(captured_at_ns: u64) -> NetResult<CounterSna
         }
 
         let mut icmp = MIB_ICMP_EX_XPSP1::default();
+        // SAFETY: `icmp` is a valid initialized `MIB_ICMP_EX_XPSP1` stack struct and `af` is `AF_INET` or `AF_INET6`.
         if unsafe { GetIcmpStatisticsEx(&mut icmp, af) } == NO_ERROR.0 {
             let group = "ICMP".to_string();
             let prefix = if suffix == "v4" { "ICMPv4" } else { "ICMPv6" };
@@ -803,6 +836,7 @@ pub fn query_counters_snapshot_live(captured_at_ns: u64) -> NetResult<CounterSna
 
 pub fn query_adapters_if_table_live() -> NetResult<Vec<RawAdapterRow>> {
     let mut table_ptr: *mut MIB_IF_TABLE2 = ptr::null_mut();
+    // SAFETY: `table_ptr` is a stack output pointer that receives a `MIB_IF_TABLE2` freed by `MibTableGuard`.
     let rc = unsafe { GetIfTable2(&mut table_ptr) };
     if rc != NO_ERROR {
         return Err(map_win32_err(rc.0, "GetIfTable2"));
@@ -828,6 +862,7 @@ pub fn query_adapters_if_table_live() -> NetResult<Vec<RawAdapterRow>> {
         } else {
             Some(r.TransmitLinkSpeed)
         };
+        // SAFETY: `InterfaceLuid.Value` is the 64-bit scalar arm of the `NET_LUID_LH` union, valid for any bit pattern.
         let luid = unsafe { r.InterfaceLuid.Value };
         out.push(RawAdapterRow {
             luid,
@@ -895,6 +930,7 @@ pub fn query_interfaces_live() -> NetResult<Vec<RawInterfaceConfig>> {
 
     let mut succeeded = false;
     for _ in 0..8 {
+        // SAFETY: `aligned` is 8-byte aligned and sized `size` bytes (`aligned.len() * 8`).
         let rc = unsafe {
             GetAdaptersAddresses(
                 u32::from(AF_UNSPEC.0),
@@ -937,21 +973,25 @@ pub fn query_interfaces_live() -> NetResult<Vec<RawInterfaceConfig>> {
     let mut steps = 0usize;
     while !cur.is_null() && steps < 4096 {
         steps += 1;
+        // SAFETY: `cur` is non-null and points to an `IP_ADAPTER_ADDRESSES_LH` node allocated inside `aligned` by `GetAdaptersAddresses`.
         let adapter = unsafe { &*cur };
 
         let guid = if adapter.AdapterName.is_null() {
             String::new()
         } else {
+            // SAFETY: `AdapterName` is non-null and points to a NUL-terminated ANSI string inside `aligned`.
             unsafe { adapter.AdapterName.to_string().unwrap_or_default() }
         };
         let interface_name = if adapter.FriendlyName.is_null() {
             guid.clone()
         } else {
+            // SAFETY: `FriendlyName` is non-null and points to a NUL-terminated UTF-16 string inside `aligned`.
             unsafe { adapter.FriendlyName.to_string().unwrap_or_default() }
         };
         let description = if adapter.Description.is_null() {
             String::new()
         } else {
+            // SAFETY: `Description` is non-null and points to a NUL-terminated UTF-16 string inside `aligned`.
             unsafe { adapter.Description.to_string().unwrap_or_default() }
         };
 
@@ -969,6 +1009,7 @@ pub fn query_interfaces_live() -> NetResult<Vec<RawInterfaceConfig>> {
         let mut u_steps = 0usize;
         while !u_ptr.is_null() && u_steps < 512 {
             u_steps += 1;
+            // SAFETY: `u_ptr` is non-null and points to an `IP_ADAPTER_UNICAST_ADDRESS_LH` node inside `aligned`.
             let u = unsafe { &*u_ptr };
             if let Some(ip) = sockaddr_to_ip(&u.Address) {
                 let formatted = format!("{ip}/{}", u.OnLinkPrefixLength);
@@ -985,6 +1026,7 @@ pub fn query_interfaces_live() -> NetResult<Vec<RawInterfaceConfig>> {
         let mut gw_steps = 0usize;
         while !gw_ptr.is_null() && gw_steps < 128 {
             gw_steps += 1;
+            // SAFETY: `gw_ptr` is non-null and points to an `IP_ADAPTER_GATEWAY_ADDRESS_LH` node inside `aligned`.
             let gw = unsafe { &*gw_ptr };
             if let Some(ip) = sockaddr_to_ip(&gw.Address) {
                 let s = ip.to_string();
@@ -1000,6 +1042,7 @@ pub fn query_interfaces_live() -> NetResult<Vec<RawInterfaceConfig>> {
         let mut dns_steps = 0usize;
         while !dns_ptr.is_null() && dns_steps < 128 {
             dns_steps += 1;
+            // SAFETY: `dns_ptr` is non-null and points to an `IP_ADAPTER_DNS_SERVER_ADDRESS_XP` node inside `aligned`.
             let d = unsafe { &*dns_ptr };
             if let Some(ip) = sockaddr_to_ip(&d.Address) {
                 let s = ip.to_string();
@@ -1024,6 +1067,7 @@ pub fn query_interfaces_live() -> NetResult<Vec<RawInterfaceConfig>> {
             }
         }
 
+        // SAFETY: `Anonymous2.Flags` is a `u32` integer union arm valid for any bit pattern.
         let flags_val = unsafe { adapter.Anonymous2.Flags };
         let dhcp_enabled = reg_config
             .as_ref()
@@ -1060,6 +1104,7 @@ pub fn query_interfaces_live() -> NetResult<Vec<RawInterfaceConfig>> {
 
 pub fn query_routes_live() -> NetResult<Vec<RawRouteRow>> {
     let mut table_ptr: *mut MIB_IPFORWARD_TABLE2 = ptr::null_mut();
+    // SAFETY: `table_ptr` is a stack output pointer that receives a `MIB_IPFORWARD_TABLE2` freed by `MibTableGuard`.
     let rc = unsafe { GetIpForwardTable2(AF_UNSPEC, &mut table_ptr) };
     if rc != NO_ERROR {
         return Err(map_win32_err(rc.0, "GetIpForwardTable2"));
@@ -1073,6 +1118,7 @@ pub fn query_routes_live() -> NetResult<Vec<RawRouteRow>> {
     let mut alias_cache: HashMap<u64, Option<String>> = HashMap::new();
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
+        // SAFETY: `InterfaceLuid.Value` is the 64-bit scalar arm of the `NET_LUID_LH` union, valid for any bit pattern.
         let luid_val = unsafe { r.InterfaceLuid.Value };
         let interface_alias = alias_cache
             .entry(luid_val)
@@ -1095,6 +1141,7 @@ pub fn query_routes_live() -> NetResult<Vec<RawRouteRow>> {
 
 pub fn query_neighbors_live() -> NetResult<Vec<RawNeighborRow>> {
     let mut table_ptr: *mut MIB_IPNET_TABLE2 = ptr::null_mut();
+    // SAFETY: `table_ptr` is a stack output pointer that receives a `MIB_IPNET_TABLE2` freed by `MibTableGuard`.
     let rc = unsafe { GetIpNetTable2(AF_UNSPEC, &mut table_ptr) };
     if rc != NO_ERROR {
         return Err(map_win32_err(rc.0, "GetIpNetTable2"));
@@ -1114,6 +1161,7 @@ pub fn query_neighbors_live() -> NetResult<Vec<RawNeighborRow>> {
         } else {
             None
         };
+        // SAFETY: `Anonymous.Flags` is the `u8` bitfield representation of the `MIB_IPNET_ROW2` flags union, valid for all bit patterns.
         let flags = unsafe { r.Anonymous.Flags };
         let is_router = (flags & 0x01) != 0;
         let is_unreachable = (flags & 0x02) != 0;
@@ -1132,6 +1180,7 @@ pub fn query_neighbors_live() -> NetResult<Vec<RawNeighborRow>> {
 
 pub fn query_paths_live() -> NetResult<Vec<RawPathRow>> {
     let mut table_ptr: *mut MIB_IPPATH_TABLE = ptr::null_mut();
+    // SAFETY: `table_ptr` is a stack output pointer that receives a `MIB_IPPATH_TABLE` freed by `MibTableGuard`.
     let rc = unsafe { GetIpPathTable(AF_UNSPEC, &mut table_ptr) };
     if rc != NO_ERROR {
         return Err(map_win32_err(rc.0, "GetIpPathTable"));
@@ -1174,6 +1223,7 @@ pub fn close_tcp_socket_live(
         dwRemoteAddr: u32::from_ne_bytes(remote_addr.octets()),
         dwRemotePort: encode_mib_port(remote_port),
     };
+    // SAFETY: `row` is a fully initialized stack `MIB_TCPROW_LH` with `MIB_TCP_STATE_DELETE_TCB`.
     let rc = unsafe { SetTcpEntry(&row) };
     if rc == NO_ERROR.0 {
         Ok(())
@@ -1185,6 +1235,7 @@ pub fn close_tcp_socket_live(
 fn resolve_luid_live(interface_index: Option<u32>, interface_alias: Option<&str>) -> NetResult<NET_LUID_LH> {
     let mut luid = NET_LUID_LH::default();
     if let Some(idx) = interface_index {
+        // SAFETY: `luid` is a valid mutable stack `NET_LUID_LH` output pointer.
         let rc = unsafe { ConvertInterfaceIndexToLuid(idx, &mut luid) };
         if rc != NO_ERROR {
             return Err(map_win32_err(rc.0, "ConvertInterfaceIndexToLuid"));
@@ -1194,6 +1245,7 @@ fn resolve_luid_live(interface_index: Option<u32>, interface_alias: Option<&str>
     if let Some(alias) = interface_alias {
         let mut wide: Vec<u16> = alias.encode_utf16().collect();
         wide.push(0);
+        // SAFETY: `wide` is NUL-terminated UTF-16 alive across the call and `luid` is a valid stack output pointer.
         let rc = unsafe { ConvertInterfaceAliasToLuid(PCWSTR(wide.as_ptr()), &mut luid) };
         if rc != NO_ERROR {
             return Err(map_win32_err(rc.0, "ConvertInterfaceAliasToLuid"));
@@ -1215,6 +1267,7 @@ pub fn add_route_live(
 ) -> NetResult<()> {
     let luid = resolve_luid_live(interface_index, interface_alias)?;
     let mut row = MIB_IPFORWARD_ROW2::default();
+    // SAFETY: `row` is a valid mutable stack `MIB_IPFORWARD_ROW2` initialized in-place with OS defaults.
     unsafe { InitializeIpForwardEntry(&mut row) };
     row.InterfaceLuid = luid;
     if let Some(idx) = interface_index {
@@ -1226,6 +1279,7 @@ pub fn add_route_live(
     row.Metric = metric;
     row.Protocol = MIB_IPPROTO_NETMGMT;
 
+    // SAFETY: `row` was initialized via `InitializeIpForwardEntry` and populated with valid LUID, prefix, and next-hop fields.
     let rc = unsafe { CreateIpForwardEntry2(&row) };
     if rc == NO_ERROR {
         Ok(())
@@ -1242,9 +1296,11 @@ pub fn delete_route_live(
     interface_alias: Option<&str>,
 ) -> NetResult<RawRouteRow> {
     let luid = resolve_luid_live(interface_index, interface_alias)?;
+    // SAFETY: `luid.Value` is the 64-bit scalar representation of the `NET_LUID_LH` union, valid for any bit pattern.
     let luid_val = unsafe { luid.Value };
 
     let mut table_ptr: *mut MIB_IPFORWARD_TABLE2 = ptr::null_mut();
+    // SAFETY: `table_ptr` is a stack output pointer that receives a `MIB_IPFORWARD_TABLE2` freed by `MibTableGuard`.
     let rc = unsafe { GetIpForwardTable2(AF_UNSPEC, &mut table_ptr) };
     if rc != NO_ERROR {
         return Err(map_win32_err(rc.0, "GetIpForwardTable2"));
@@ -1258,6 +1314,7 @@ pub fn delete_route_live(
     let matched = rows
         .iter()
         .find(|r| {
+            // SAFETY: `InterfaceLuid.Value` is the 64-bit scalar arm of the `NET_LUID_LH` union, valid for any bit pattern.
             let r_luid = unsafe { r.InterfaceLuid.Value };
             r_luid == luid_val
                 && r.DestinationPrefix.PrefixLength == prefix_length
@@ -1282,6 +1339,7 @@ pub fn delete_route_live(
         age_secs: matched.Age,
     };
 
+    // SAFETY: `matched` is a verbatim `MIB_IPFORWARD_ROW2` copy read from `GetIpForwardTable2`.
     let del_rc = unsafe { DeleteIpForwardEntry2(&matched) };
     if del_rc == NO_ERROR {
         Ok(captured)

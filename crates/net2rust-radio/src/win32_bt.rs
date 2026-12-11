@@ -34,6 +34,7 @@ struct HandleGuard(HANDLE);
 impl Drop for HandleGuard {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
+            // SAFETY: `self.0` is a valid Win32 radio handle returned by `BluetoothFindFirstRadio`/`BluetoothFindNextRadio`.
             unsafe {
                 let _ = CloseHandle(self.0);
             }
@@ -46,6 +47,7 @@ struct RadioFindGuard(HBLUETOOTH_RADIO_FIND);
 impl Drop for RadioFindGuard {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
+            // SAFETY: `self.0` is a valid enumeration handle returned by `BluetoothFindFirstRadio` and closed once on drop.
             unsafe {
                 let _ = BluetoothFindRadioClose(self.0);
             }
@@ -58,6 +60,7 @@ struct DeviceFindGuard(HBLUETOOTH_DEVICE_FIND);
 impl Drop for DeviceFindGuard {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
+            // SAFETY: `self.0` is a valid device search handle returned by `BluetoothFindFirstDevice` and closed once on drop.
             unsafe {
                 let _ = BluetoothFindDeviceClose(self.0);
             }
@@ -71,6 +74,7 @@ struct RoInitGuard {
 
 impl RoInitGuard {
     fn new_mta() -> NetResult<Self> {
+        // SAFETY: Initializes the Windows Runtime multithreaded apartment on the current worker thread.
         let res = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
         match res {
             Ok(()) => Ok(Self { should_uninit: true }),
@@ -83,6 +87,7 @@ impl RoInitGuard {
 impl Drop for RoInitGuard {
     fn drop(&mut self) {
         if self.should_uninit {
+            // SAFETY: Balances a successful `RoInitialize` call made on the same thread by `RoInitGuard::new_mta`.
             unsafe { RoUninitialize() };
         }
     }
@@ -226,6 +231,7 @@ impl Win32BluetoothBackend {
             dwSize: size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32,
         };
         let mut first_handle = HANDLE::default();
+        // SAFETY: `params.dwSize` matches `BLUETOOTH_FIND_RADIO_PARAMS` and `first_handle` is a valid mutable stack handle.
         let find = unsafe { BluetoothFindFirstRadio(&params, &mut first_handle) }
             .map_err(|e| map_bt_win32_err(&e, "BluetoothFindFirstRadio"))?;
         let find_guard = RadioFindGuard(find);
@@ -237,6 +243,7 @@ impl Win32BluetoothBackend {
 
         loop {
             let mut next_handle = HANDLE::default();
+            // SAFETY: `find_guard.0` is an open `HBLUETOOTH_RADIO_FIND` handle and `next_handle` is a valid output pointer.
             match unsafe { BluetoothFindNextRadio(find_guard.0, &mut next_handle) } {
                 Ok(()) => {
                     if !next_handle.is_invalid() {
@@ -266,10 +273,12 @@ impl BluetoothBackend for Win32BluetoothBackend {
                 dwSize: size_of::<BLUETOOTH_RADIO_INFO>() as u32,
                 ..Default::default()
             };
+            // SAFETY: `h.0` is a valid radio `HANDLE` and `info.dwSize` is initialized to `size_of::<BLUETOOTH_RADIO_INFO>()`.
             let rc = unsafe { BluetoothGetRadioInfo(h.0, &mut info) };
             if rc != ERROR_SUCCESS.0 {
                 continue;
             }
+            // SAFETY: `BLUETOOTH_ADDRESS` union field `ullLong` is a plain `u64` populated on `ERROR_SUCCESS`.
             let addr_u64 = unsafe { info.address.Anonymous.ullLong };
             radios.push(BluetoothRadioInfo {
                 name: utf16_array_to_string(&info.szName),
@@ -303,6 +312,7 @@ impl BluetoothBackend for Win32BluetoothBackend {
                 ..Default::default()
             };
 
+            // SAFETY: `search.dwSize` and `dev_info.dwSize` match their Win32 struct sizes and `radio.0` is a live radio handle.
             let find = match unsafe { BluetoothFindFirstDevice(&search, &mut dev_info) } {
                 Ok(f) => DeviceFindGuard(f),
                 Err(e) if e.code() == HRESULT::from_win32(ERROR_NO_MORE_ITEMS.0) => continue,
@@ -312,8 +322,10 @@ impl BluetoothBackend for Win32BluetoothBackend {
             loop {
                 let mut refreshed = dev_info;
                 refreshed.dwSize = size_of::<BLUETOOTH_DEVICE_INFO>() as u32;
+                // SAFETY: `radio.0` is a valid radio handle and `refreshed` is an initialized `BLUETOOTH_DEVICE_INFO` with `dwSize` set.
                 let _ = unsafe { BluetoothGetDeviceInfo(Some(radio.0), &mut refreshed) };
 
+                // SAFETY: `BLUETOOTH_ADDRESS` union field `ullLong` is a plain `u64` integer valid for any bit pattern.
                 let addr_u64 = unsafe { refreshed.Address.Anonymous.ullLong };
                 seen.insert(
                     addr_u64,
@@ -333,6 +345,7 @@ impl BluetoothBackend for Win32BluetoothBackend {
                     dwSize: size_of::<BLUETOOTH_DEVICE_INFO>() as u32,
                     ..Default::default()
                 };
+                // SAFETY: `find.0` is an open `HBLUETOOTH_DEVICE_FIND` handle and `dev_info.dwSize` is initialized.
                 match unsafe { BluetoothFindNextDevice(find.0, &mut dev_info) } {
                     Ok(()) => {}
                     Err(e) if e.code() == HRESULT::from_win32(ERROR_NO_MORE_ITEMS.0) => break,

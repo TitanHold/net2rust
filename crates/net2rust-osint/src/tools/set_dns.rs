@@ -585,10 +585,12 @@ pub mod win32_backend {
                 let desc = read_pwstr_opt(item.Description);
                 let adapter_name = friendly.or(desc).unwrap_or_else(|| interface_guid.clone());
 
-                // SAFETY: `Anonymous1.Anonymous` and `Anonymous2.Flags` are plain integer fields in union.
+                // SAFETY: `Anonymous1.Anonymous.IfIndex` is a plain `u32` integer union field initialized by `GetAdaptersAddresses`.
                 let if_index = unsafe { item.Anonymous1.Anonymous.IfIndex };
+                // SAFETY: `Anonymous2.Flags` is a plain `u32` bitfield union variant valid for any integer bit pattern.
                 let flags = unsafe { item.Anonymous2.Flags };
                 let dhcp_enabled = (flags & IP_ADAPTER_DHCP_ENABLED) != 0;
+                // SAFETY: `Luid.Value` is the 64-bit scalar representation of the `NET_LUID_LH` union, valid for all bit patterns.
                 let luid = unsafe { item.Luid.Value };
 
                 let mut api_dns_v4 = Vec::new();

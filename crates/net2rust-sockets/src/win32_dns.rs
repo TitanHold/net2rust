@@ -26,6 +26,7 @@ struct LibraryGuard(HMODULE);
 impl Drop for LibraryGuard {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
+            // SAFETY: `self.0` is a valid `HMODULE` returned by `LoadLibraryExW` and freed after all resolved symbols and buffers are dropped.
             unsafe {
                 let _ = FreeLibrary(self.0);
             }
@@ -62,23 +63,33 @@ impl Drop for DnsListGuard {
 
 /// Dynamically load `dnsapi.dll` and read the local Windows DNS resolver cache via `DnsGetCacheDataTable`.
 pub fn query_dns_cache_table() -> NetResult<Vec<RawDnsCacheEntry>> {
+    // SAFETY: Loads `dnsapi.dll` strictly from `%SystemRoot%\System32` via `LOAD_LIBRARY_SEARCH_SYSTEM32` (preventing CWD/PATH DLL hijacking).
     let module = unsafe { LoadLibraryExW(w!("dnsapi.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
         .map_err(|e| NetError::DriverUnavailable(format!("failed to load dnsapi.dll: {e}")))?;
     let _lib_guard = LibraryGuard(module);
 
+    // SAFETY: `module` is a live `dnsapi.dll` handle and `s!(...)` is a static NUL-terminated ANSI symbol name.
     let get_cache_ptr = unsafe { GetProcAddress(module, s!("DnsGetCacheDataTable")) }.ok_or_else(|| {
         NetError::DriverUnavailable("DnsGetCacheDataTable export missing from dnsapi.dll".to_string())
     })?;
+    // SAFETY: `module` is a live `dnsapi.dll` handle and `s!("DnsFree")` is a static NUL-terminated ANSI symbol name.
     let free_ptr = unsafe { GetProcAddress(module, s!("DnsFree")) }
-        .or_else(|| unsafe { GetProcAddress(module, s!("DnsRecordListFree")) })
+        .or_else(|| {
+            // SAFETY: Fallback export lookup in live `dnsapi.dll` using static NUL-terminated symbol `DnsRecordListFree`.
+            unsafe { GetProcAddress(module, s!("DnsRecordListFree")) }
+        })
         .ok_or_else(|| NetError::DriverUnavailable("DnsFree export missing from dnsapi.dll".to_string()))?;
 
+    // SAFETY: `get_cache_ptr` is a non-null `FARPROC` for `DnsGetCacheDataTable`, which matches `unsafe extern "system" fn(*mut *mut DnsCacheEntryRaw) -> i32`.
     let get_cache: DnsGetCacheDataTableFn = unsafe { std::mem::transmute(get_cache_ptr) };
+    // SAFETY: `free_ptr` is a non-null `FARPROC` for `DnsFree`/`DnsRecordListFree`, which matches `unsafe extern "system" fn(*const c_void, i32)`.
     let dns_free: DnsFreeFn = unsafe { std::mem::transmute(free_ptr) };
 
     let mut head: *mut DnsCacheEntryRaw = std::ptr::null_mut();
+    // SAFETY: `head` is a valid mutable stack pointer and `_lib_guard` keeps `dnsapi.dll` loaded.
     let ok = unsafe { get_cache(&mut head) };
     if ok == 0 && head.is_null() {
+        // SAFETY: Reads the calling thread's Win32 last-error code immediately after `DnsGetCacheDataTable`.
         let gle = unsafe { GetLastError() };
         if gle == ERROR_ACCESS_DENIED {
             return Err(NetError::PermissionDenied(
@@ -99,10 +110,12 @@ pub fn query_dns_cache_table() -> NetResult<Vec<RawDnsCacheEntry>> {
     let mut steps = 0usize;
     while !cur.is_null() && steps < 100_000 {
         steps += 1;
+        // SAFETY: `cur` is non-null and points to a `DNS_CACHE_ENTRY` node kept alive until `_list_guard` drops.
         let entry = unsafe { &*cur };
         let name = if entry.name.is_null() {
             String::new()
         } else {
+            // SAFETY: `entry.name` is non-null and points to a NUL-terminated UTF-16 string allocated by `dnsapi.dll`.
             unsafe { entry.name.to_string().unwrap_or_default() }
         };
         if !name.is_empty() {

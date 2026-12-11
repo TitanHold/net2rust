@@ -133,7 +133,10 @@ fn load_wpcap_library_handle() -> NetResult<Library> {
     {
         // SAFETY: Attempt dynamic libpcap on Unix hosts when explicitly invoked.
         unsafe { Library::new("libpcap.so.0.8") }
-            .or_else(|_| unsafe { Library::new("libpcap.so") })
+            .or_else(|_| {
+                // SAFETY: Fallback dynamic load of unversioned `libpcap.so` via standard dynamic linker search.
+                unsafe { Library::new("libpcap.so") }
+            })
             .map_err(|e| NetError::DriverUnavailable(format!("wpcap/libpcap unavailable: {e}")))
     }
 }
@@ -226,6 +229,7 @@ impl WpcapLibrary {
         // SAFETY: Valid pointers for `alldevs` and `errbuf`.
         let rc = unsafe { (self.pcap_findalldevs)(&mut alldevs, errbuf.as_mut_ptr()) };
         if rc != 0 {
+            // SAFETY: `errbuf` is zero-initialized (`PCAP_ERRBUF_SIZE` bytes) and libpcap NUL-terminates any diagnostic string written on failure.
             let msg = unsafe { CStr::from_ptr(errbuf.as_ptr()) }
                 .to_string_lossy()
                 .into_owned();
@@ -238,11 +242,13 @@ impl WpcapLibrary {
             // SAFETY: Non-null node in linked list owned until `pcap_freealldevs`.
             let dev = unsafe { &*cur };
             if !dev.name.is_null() {
+                // SAFETY: `dev.name` is a non-null NUL-terminated C string owned by the `alldevs` list until `pcap_freealldevs`.
                 let name = unsafe { CStr::from_ptr(dev.name) }.to_string_lossy().into_owned();
                 let desc = if dev.description.is_null() {
                     None
                 } else {
                     Some(
+                        // SAFETY: `dev.description` was checked non-null and points to a NUL-terminated C string owned by `alldevs`.
                         unsafe { CStr::from_ptr(dev.description) }
                             .to_string_lossy()
                             .into_owned(),
@@ -284,6 +290,7 @@ fn map_pcap_status(code: c_int, lib: &WpcapLibrary, handle: *mut PcapT, op: &str
         if ptr.is_null() {
             String::new()
         } else {
+            // SAFETY: `ptr` is non-null and `pcap_geterr` returns a NUL-terminated error buffer owned by `handle`.
             unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
         }
     };
@@ -323,6 +330,7 @@ pub fn capture_live(req: &CaptureRequest, timeout: Duration) -> NetResult<Vec<Ca
     // SAFETY: Valid C string and error buffer.
     let ptr = unsafe { (lib.pcap_create)(c_iface.as_ptr(), errbuf.as_mut_ptr()) };
     if ptr.is_null() {
+        // SAFETY: `errbuf` is zero-initialized (`PCAP_ERRBUF_SIZE` bytes) and `pcap_create` NUL-terminates its error message.
         let msg = unsafe { CStr::from_ptr(errbuf.as_ptr()) }
             .to_string_lossy()
             .into_owned();
@@ -353,6 +361,7 @@ pub fn capture_live(req: &CaptureRequest, timeout: Duration) -> NetResult<Vec<Ca
         if can_rfmon < 0 {
             return Err(map_pcap_status(can_rfmon, &lib, handle.ptr, "pcap_can_set_rfmon"));
         }
+        // SAFETY: `handle.ptr` is a valid unactivated `pcap_t` handle verified to support RFMON.
         let rf_rc = unsafe { (lib.pcap_set_rfmon)(handle.ptr, 1) };
         if rf_rc < 0 {
             return Err(map_pcap_status(rf_rc, &lib, handle.ptr, "pcap_set_rfmon"));
@@ -392,6 +401,7 @@ pub fn capture_live(req: &CaptureRequest, timeout: Duration) -> NetResult<Vec<Ca
                 // SAFETY: `pcap_next_ex == 1` guarantees valid header and `caplen` data bytes until next call.
                 let hdr = unsafe { &*pkt_hdr };
                 let cap_len = hdr.caplen as usize;
+                // SAFETY: `pkt_data` is non-null and valid for `cap_len` bytes until the next call on `handle.ptr`.
                 let data = unsafe { std::slice::from_raw_parts(pkt_data, cap_len) }.to_vec();
                 let ts = pcap_timestamp(hdr.ts.tv_sec, hdr.ts.tv_usec);
                 packets.push(CapturedPacket {

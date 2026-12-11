@@ -295,6 +295,7 @@ mod win_etw {
         next_packet_no: Mutex<u64>,
     }
 
+    // SAFETY: ETW invokes `EventRecordCallback` according to the Win32 `system` ABI on the `ProcessTrace` thread.
     unsafe extern "system" fn on_event_record(event_record: *mut EVENT_RECORD) {
         if event_record.is_null() {
             return;
@@ -338,6 +339,7 @@ mod win_etw {
         }
     }
 
+    // SAFETY: ETW invokes `BufferCallback` according to the Win32 `system` ABI after each trace buffer is delivered.
     unsafe extern "system" fn on_buffer(logfile: *mut EVENT_TRACE_LOGFILEW) -> u32 {
         if logfile.is_null() {
             return 0;
@@ -421,6 +423,7 @@ mod win_etw {
                 )
             };
             props_buf = TracePropertiesBuf::new_real_time(session_guid);
+            // SAFETY: `props_buf` is freshly initialized with valid `BufferSize` and `LoggerNameOffset`, and `session_name_w` is NUL-terminated.
             status = unsafe {
                 StartTraceW(
                     &mut session_handle,

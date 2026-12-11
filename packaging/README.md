@@ -18,10 +18,10 @@ Installed portable command aliases: `net2rust`, `net2rust-win32`, `net2rust-iced
 
 ## 2. Homebrew (`macOS` & `Linux`)
 
-Copy `packaging/homebrew/net2rust.rb` into `Formula/net2rust.rb` of a tap repository (e.g., `adpaolucci/homebrew-tap`):
+Copy `packaging/homebrew/net2rust.rb` into `Formula/net2rust.rb` of a tap repository (e.g., `TitanHold/homebrew-tap`):
 
 ```bash
-brew install adpaolucci/tap/net2rust
+brew install TitanHold/tap/net2rust
 # Or test locally directly from file:
 brew install --formula ./packaging/homebrew/net2rust.rb
 brew test net2rust

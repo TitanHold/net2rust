@@ -62,6 +62,7 @@ impl WlanClient {
     fn open() -> NetResult<Self> {
         let mut negotiated = 0u32;
         let mut handle = HANDLE::default();
+        // SAFETY: `negotiated` and `handle` are valid stack output pointers for `WlanOpenHandle`.
         let rc = unsafe { WlanOpenHandle(WLAN_API_VERSION, None, &mut negotiated, &mut handle) };
         if rc != ERROR_SUCCESS.0 {
             return Err(map_wlan_error(rc, "WlanOpenHandle"));
@@ -77,6 +78,7 @@ impl WlanClient {
 impl Drop for WlanClient {
     fn drop(&mut self) {
         if !self.handle.is_invalid() {
+            // SAFETY: `self.handle` was opened by `WlanOpenHandle` and is closed once when `WlanClient` drops.
             unsafe {
                 let _ = WlanCloseHandle(self.handle, None);
             }
@@ -101,6 +103,7 @@ impl<T> WlanMem<T> {
 impl<T> Drop for WlanMem<T> {
     fn drop(&mut self) {
         if !self.ptr.is_null() {
+            // SAFETY: `self.ptr` is a non-null heap buffer allocated by the Native Wifi API (`wlanapi.dll`).
             unsafe { WlanFreeMemory(self.ptr as *const c_void) };
         }
     }
@@ -115,6 +118,7 @@ impl WlanPwstr {
         if self.ptr.is_null() {
             return String::new();
         }
+        // SAFETY: `self.ptr` is a non-null NUL-terminated UTF-16 buffer returned by `WlanGetProfile` and alive until `Drop`.
         unsafe { self.ptr.to_string().unwrap_or_default() }
     }
 }
@@ -122,6 +126,7 @@ impl WlanPwstr {
 impl Drop for WlanPwstr {
     fn drop(&mut self) {
         if !self.ptr.is_null() {
+            // SAFETY: `self.ptr` was allocated by `WlanGetProfile` and must be released via `WlanFreeMemory`.
             unsafe { WlanFreeMemory(self.ptr.as_ptr() as *const c_void) };
         }
     }
@@ -179,6 +184,7 @@ fn reason_code_string(reason_code: u32) -> String {
         return String::new();
     }
     let buf = vec![0u16; 512];
+    // SAFETY: `buf` is a live UTF-16 slice whose pointer and length are passed by `windows` to `WlanReasonCodeToString`.
     let rc = unsafe { WlanReasonCodeToString(reason_code, &buf, None) };
     if rc == ERROR_SUCCESS.0 {
         let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
@@ -379,6 +385,7 @@ impl Win32WlanBackend {
 
     fn enum_interfaces_raw(&self, client: &WlanClient) -> NetResult<Vec<(GUID, WlanInterfaceInfo)>> {
         let mut ptr: *mut WLAN_INTERFACE_INFO_LIST = null_mut();
+        // SAFETY: `client.handle()` is a valid WLAN client handle and `ptr` is a stack output pointer.
         let rc = unsafe { WlanEnumInterfaces(client.handle(), None, &mut ptr) };
         if rc != ERROR_SUCCESS.0 {
             return Err(map_wlan_error(rc, "WlanEnumInterfaces"));
@@ -386,11 +393,13 @@ impl Win32WlanBackend {
         let Some(mem) = WlanMem::from_raw(ptr) else {
             return Ok(Vec::new());
         };
+        // SAFETY: `mem.as_ptr()` is non-null and points to a `WLAN_INTERFACE_INFO_LIST` allocated by `WlanEnumInterfaces`.
         let list = unsafe { &*mem.as_ptr() };
         let count = list.dwNumberOfItems as usize;
         if count == 0 {
             return Ok(Vec::new());
         }
+        // SAFETY: `WlanEnumInterfaces` allocates a trailing flexible array of `dwNumberOfItems` `WLAN_INTERFACE_INFO` entries.
         let slice = unsafe { std::slice::from_raw_parts(list.InterfaceInfo.as_ptr(), count) };
         let mut out = Vec::with_capacity(count);
         for info in slice {
@@ -433,6 +442,7 @@ impl WlanBackend for Win32WlanBackend {
         let mut records = Vec::new();
         for (guid, iface) in interfaces {
             if trigger_scan {
+                // SAFETY: `client.handle()` is a live WLAN handle and `guid` references an enumerated wireless adapter.
                 let scan_rc = unsafe { WlanScan(client.handle(), &guid, None, None, None) };
                 if scan_rc != ERROR_SUCCESS.0 && scan_rc != ERROR_BUSY.0 {
                     // Best-effort scan; return permission denied immediately if blocked by OS/Location.
@@ -443,6 +453,7 @@ impl WlanBackend for Win32WlanBackend {
             }
 
             let mut bss_ptr: *mut WLAN_BSS_LIST = null_mut();
+            // SAFETY: `client.handle()` and `guid` are valid, and `bss_ptr` receives the OS-allocated `WLAN_BSS_LIST`.
             let rc = unsafe {
                 WlanGetNetworkBssList(
                     client.handle(),
@@ -460,6 +471,7 @@ impl WlanBackend for Win32WlanBackend {
             let Some(mem) = WlanMem::from_raw(bss_ptr) else {
                 continue;
             };
+            // SAFETY: `mem.as_ptr()` is non-null and points to the `WLAN_BSS_LIST` header owned by `mem`.
             let list = unsafe { &*mem.as_ptr() };
             let list_start = mem.as_ptr() as usize;
             let Some(list_end) = list_start.checked_add(list.dwTotalSize as usize) else {
@@ -469,6 +481,7 @@ impl WlanBackend for Win32WlanBackend {
             let entries_base = list.wlanBssEntries.as_ptr();
 
             for i in 0..count {
+                // SAFETY: `i < count` (`dwNumberOfItems`) and the resulting address is bounds-checked against `list_end` before dereference.
                 let entry_ptr = unsafe { entries_base.add(i) };
                 let entry_addr = entry_ptr as usize;
                 let Some(entry_end) = entry_addr.checked_add(size_of::<WLAN_BSS_ENTRY>()) else {
@@ -477,12 +490,14 @@ impl WlanBackend for Win32WlanBackend {
                 if entry_end > list_end {
                     break;
                 }
+                // SAFETY: `entry_ptr` is aligned and `[entry_addr, entry_end)` lies within the `dwTotalSize` allocation owned by `mem`.
                 let entry = unsafe { &*entry_ptr };
 
                 let raw_ies = if entry.ulIeSize > 0 && (entry.ulIeOffset as usize) >= size_of::<WLAN_BSS_ENTRY>() {
                     if let Some(ie_start) = entry_addr.checked_add(entry.ulIeOffset as usize) {
                         if let Some(ie_end) = ie_start.checked_add(entry.ulIeSize as usize) {
                             if ie_end <= list_end {
+                                // SAFETY: `[ie_start, ie_end)` was verified without overflow to lie inside `[list_start, list_end)`.
                                 unsafe { std::slice::from_raw_parts(ie_start as *const u8, entry.ulIeSize as usize) }
                                     .to_vec()
                             } else {
@@ -542,6 +557,7 @@ impl WlanBackend for Win32WlanBackend {
 
         for (guid, iface) in interfaces {
             if trigger_scan {
+                // SAFETY: `client.handle()` is a live WLAN handle and `guid` references an enumerated wireless adapter.
                 let scan_rc = unsafe { WlanScan(client.handle(), &guid, None, None, None) };
                 if scan_rc == ERROR_ACCESS_DENIED.0 {
                     return Err(map_wlan_error(scan_rc, "WlanScan"));
@@ -549,6 +565,7 @@ impl WlanBackend for Win32WlanBackend {
             }
 
             let mut net_ptr: *mut WLAN_AVAILABLE_NETWORK_LIST = null_mut();
+            // SAFETY: `client.handle()` and `guid` are valid and `net_ptr` receives the OS-allocated network list.
             let rc = unsafe { WlanGetAvailableNetworkList(client.handle(), &guid, flags, None, &mut net_ptr) };
             if rc != ERROR_SUCCESS.0 {
                 return Err(map_wlan_error(rc, "WlanGetAvailableNetworkList"));
@@ -556,8 +573,10 @@ impl WlanBackend for Win32WlanBackend {
             let Some(mem) = WlanMem::from_raw(net_ptr) else {
                 continue;
             };
+            // SAFETY: `mem.as_ptr()` is non-null and points to `WLAN_AVAILABLE_NETWORK_LIST` owned by `mem`.
             let list = unsafe { &*mem.as_ptr() };
             let count = list.dwNumberOfItems as usize;
+            // SAFETY: `WlanGetAvailableNetworkList` allocates `dwNumberOfItems` contiguous `WLAN_AVAILABLE_NETWORK` entries in `list.Network`.
             let nets = unsafe { std::slice::from_raw_parts(list.Network.as_ptr(), count) };
 
             for n in nets {
@@ -604,6 +623,7 @@ impl WlanBackend for Win32WlanBackend {
         for (guid, iface) in interfaces {
             let mut size = 0u32;
             let mut data_ptr: *mut c_void = null_mut();
+            // SAFETY: `client.handle()` and `guid` are valid; `size` and `data_ptr` are valid stack output pointers.
             let rc = unsafe {
                 WlanQueryInterface(
                     client.handle(),
@@ -628,10 +648,12 @@ impl WlanBackend for Win32WlanBackend {
             if (size as usize) < size_of::<WLAN_CONNECTION_ATTRIBUTES>() {
                 continue;
             }
+            // SAFETY: `mem.as_ptr()` is non-null and `size` was verified >= `size_of::<WLAN_CONNECTION_ATTRIBUTES>()`.
             let attrs = unsafe { &*mem.as_ptr() };
 
             let mut ch_size = 0u32;
             let mut ch_ptr: *mut c_void = null_mut();
+            // SAFETY: `client.handle()` and `guid` are valid; `ch_size` and `ch_ptr` are stack output pointers.
             let channel = if unsafe {
                 WlanQueryInterface(
                     client.handle(),
@@ -646,6 +668,7 @@ impl WlanBackend for Win32WlanBackend {
             {
                 WlanMem::from_raw(ch_ptr as *mut u32)
                     .filter(|_| (ch_size as usize) >= size_of::<u32>())
+                    // SAFETY: `m.as_ptr()` is non-null and `ch_size` was checked >= `size_of::<u32>()`.
                     .map(|m| unsafe { *m.as_ptr() })
                     .unwrap_or(0)
             } else {
@@ -654,6 +677,7 @@ impl WlanBackend for Win32WlanBackend {
 
             let mut rssi_size = 0u32;
             let mut rssi_ptr: *mut c_void = null_mut();
+            // SAFETY: `client.handle()` and `guid` are valid; `rssi_size` and `rssi_ptr` are stack output pointers.
             let rssi_dbm = if unsafe {
                 WlanQueryInterface(
                     client.handle(),
@@ -668,6 +692,7 @@ impl WlanBackend for Win32WlanBackend {
             {
                 WlanMem::from_raw(rssi_ptr as *mut i32)
                     .filter(|_| (rssi_size as usize) >= size_of::<i32>())
+                    // SAFETY: `m.as_ptr()` is non-null and `rssi_size` was checked >= `size_of::<i32>()`.
                     .map(|m| unsafe { *m.as_ptr() })
             } else {
                 None
@@ -675,6 +700,7 @@ impl WlanBackend for Win32WlanBackend {
 
             let mut stat_size = 0u32;
             let mut stat_ptr: *mut c_void = null_mut();
+            // SAFETY: `client.handle()` and `guid` are valid; `stat_size` and `stat_ptr` are stack output pointers.
             let (tx_packets, rx_packets) = if unsafe {
                 WlanQueryInterface(
                     client.handle(),
@@ -690,6 +716,7 @@ impl WlanBackend for Win32WlanBackend {
                 WlanMem::from_raw(stat_ptr as *mut WLAN_STATISTICS)
                     .filter(|_| (stat_size as usize) >= size_of::<WLAN_STATISTICS>())
                     .map(|m| {
+                        // SAFETY: `m.as_ptr()` is non-null and `stat_size` was checked >= `size_of::<WLAN_STATISTICS>()`.
                         let st = unsafe { &*m.as_ptr() };
                         (
                             Some(st.MacUcastCounters.ullTransmittedFrameCount),
@@ -757,6 +784,7 @@ impl WlanBackend for Win32WlanBackend {
         let mut out = Vec::new();
         for (guid, iface) in interfaces {
             let mut list_ptr: *mut WLAN_PROFILE_INFO_LIST = null_mut();
+            // SAFETY: `client.handle()` and `guid` are valid; `list_ptr` receives the OS-allocated profile list.
             let rc = unsafe { WlanGetProfileList(client.handle(), &guid, None, &mut list_ptr) };
             if rc != ERROR_SUCCESS.0 {
                 return Err(map_wlan_error(rc, "WlanGetProfileList"));
@@ -764,8 +792,10 @@ impl WlanBackend for Win32WlanBackend {
             let Some(mem) = WlanMem::from_raw(list_ptr) else {
                 continue;
             };
+            // SAFETY: `mem.as_ptr()` is non-null and points to `WLAN_PROFILE_INFO_LIST` owned by `mem`.
             let list = unsafe { &*mem.as_ptr() };
             let count = list.dwNumberOfItems as usize;
+            // SAFETY: `WlanGetProfileList` allocates `dwNumberOfItems` contiguous `WLAN_PROFILE_INFO` entries in `list.ProfileInfo`.
             let items = unsafe { std::slice::from_raw_parts(list.ProfileInfo.as_ptr(), count) };
 
             for (pos, pinfo) in items.iter().enumerate() {
@@ -774,6 +804,7 @@ impl WlanBackend for Win32WlanBackend {
                 let mut xml_ptr = PWSTR::null();
                 // STRICT R4: flags initialized to 0 (WLAN_PROFILE_READ_FLAGS), never requesting plaintext keys.
                 let mut flags = WLAN_PROFILE_READ_FLAGS;
+                // SAFETY: `client.handle()`, `guid`, and `pname_w` are valid; `xml_ptr` and `flags` are valid stack out-pointers.
                 let get_rc = unsafe {
                     WlanGetProfile(
                         client.handle(),
@@ -810,6 +841,7 @@ impl WlanBackend for Win32WlanBackend {
         let client = WlanClient::open()?;
         let guid = parse_guid_str(interface_guid)?;
         let pname_w = HSTRING::from(profile_name);
+        // SAFETY: `client.handle()` is open, `guid` is a valid `GUID`, and `pname_w` is a NUL-terminated UTF-16 `HSTRING`.
         let rc = unsafe { WlanSetProfilePosition(client.handle(), &guid, &pname_w, position, None) };
         if rc != ERROR_SUCCESS.0 {
             return Err(map_wlan_error(rc, "WlanSetProfilePosition"));
@@ -821,6 +853,7 @@ impl WlanBackend for Win32WlanBackend {
         let client = WlanClient::open()?;
         let guid = parse_guid_str(interface_guid)?;
         let pname_w = HSTRING::from(profile_name);
+        // SAFETY: `client.handle()` is open, `guid` is a valid `GUID`, and `pname_w` is a NUL-terminated UTF-16 `HSTRING`.
         let rc = unsafe { WlanDeleteProfile(client.handle(), &guid, &pname_w, None) };
         if rc != ERROR_SUCCESS.0 {
             return Err(map_wlan_error(rc, "WlanDeleteProfile"));
@@ -841,6 +874,7 @@ impl WlanBackend for Win32WlanBackend {
         let mut xml_ptr = PWSTR::null();
         // STRICT R4: flags initialized to 0 (WLAN_PROFILE_READ_FLAGS), never requesting plaintext keys.
         let mut scope_flags = WLAN_PROFILE_READ_FLAGS;
+        // SAFETY: `client.handle()`, `guid`, and `pname_w` are valid; `xml_ptr` and `scope_flags` are valid stack out-pointers.
         let rc = unsafe {
             WlanGetProfile(
                 client.handle(),
@@ -865,6 +899,7 @@ impl WlanBackend for Win32WlanBackend {
 
         let updated_w = HSTRING::from(updated_transient.as_str());
         let mut reason_code = 0u32;
+        // SAFETY: `client.handle()`, `guid`, and `updated_w` are valid, `PCWSTR::null()` passes no user data, and `reason_code` is a valid out-pointer.
         let set_rc = unsafe {
             WlanSetProfile(
                 client.handle(),
@@ -889,6 +924,7 @@ impl WlanBackend for Win32WlanBackend {
     fn hosted_network_status(&self) -> NetResult<HostedNetworkStatus> {
         let client = WlanClient::open()?;
         let mut status_ptr: *mut WLAN_HOSTED_NETWORK_STATUS = null_mut();
+        // SAFETY: `client.handle()` is open and `status_ptr` receives the OS-allocated `WLAN_HOSTED_NETWORK_STATUS`.
         let rc = unsafe { WlanHostedNetworkQueryStatus(client.handle(), &mut status_ptr, None) };
         if rc != ERROR_SUCCESS.0 {
             return Err(map_wlan_error(rc, "WlanHostedNetworkQueryStatus"));
@@ -898,6 +934,7 @@ impl WlanBackend for Win32WlanBackend {
                 "WlanHostedNetworkQueryStatus returned null".to_string(),
             ));
         };
+        // SAFETY: `mem.as_ptr()` is non-null and points to `WLAN_HOSTED_NETWORK_STATUS` owned by `mem`.
         let status = unsafe { &*mem.as_ptr() };
 
         let state_str = if status.HostedNetworkState == wlan_hosted_network_active {
@@ -912,6 +949,7 @@ impl WlanBackend for Win32WlanBackend {
         let mut prop_size = 0u32;
         let mut prop_ptr: *mut c_void = null_mut();
         let mut val_type = WLAN_OPCODE_VALUE_TYPE::default();
+        // SAFETY: `client.handle()` is open and `prop_size`, `prop_ptr`, `val_type` are valid stack out-pointers.
         let (ssid, max_peers) = if unsafe {
             WlanHostedNetworkQueryProperty(
                 client.handle(),
@@ -926,6 +964,7 @@ impl WlanBackend for Win32WlanBackend {
             WlanMem::from_raw(prop_ptr as *mut WLAN_HOSTED_NETWORK_CONNECTION_SETTINGS)
                 .filter(|_| (prop_size as usize) >= size_of::<WLAN_HOSTED_NETWORK_CONNECTION_SETTINGS>())
                 .map(|m| {
+                    // SAFETY: `m.as_ptr()` is non-null and `prop_size` was checked >= `size_of::<WLAN_HOSTED_NETWORK_CONNECTION_SETTINGS>()`.
                     let cs = unsafe { &*m.as_ptr() };
                     (Some(dot11_ssid_to_string(&cs.hostedNetworkSSID)), cs.dwMaxNumberOfPeers)
                 })
@@ -936,6 +975,7 @@ impl WlanBackend for Win32WlanBackend {
 
         let peer_count = status.dwNumberOfPeers as usize;
         let peers_slice = if peer_count > 0 {
+            // SAFETY: `WlanHostedNetworkQueryStatus` allocates `dwNumberOfPeers` contiguous `WLAN_HOSTED_NETWORK_PEER_STATE` entries in `PeerList`.
             unsafe { std::slice::from_raw_parts(status.PeerList.as_ptr(), peer_count) }
         } else {
             &[]
@@ -991,6 +1031,7 @@ impl WlanBackend for Win32WlanBackend {
             let mut prop_size = 0u32;
             let mut prop_ptr: *mut c_void = null_mut();
             let mut val_type = WLAN_OPCODE_VALUE_TYPE::default();
+            // SAFETY: `client.handle()` is open and `prop_size`, `prop_ptr`, `val_type` are valid stack out-pointers.
             if unsafe {
                 WlanHostedNetworkQueryProperty(
                     client.handle(),
@@ -1004,6 +1045,7 @@ impl WlanBackend for Win32WlanBackend {
                 && let Some(m) = WlanMem::from_raw(prop_ptr as *mut WLAN_HOSTED_NETWORK_CONNECTION_SETTINGS)
                     .filter(|_| (prop_size as usize) >= size_of::<WLAN_HOSTED_NETWORK_CONNECTION_SETTINGS>())
             {
+                // SAFETY: `m.as_ptr()` is non-null and `prop_size` was checked >= `size_of::<WLAN_HOSTED_NETWORK_CONNECTION_SETTINGS>()`.
                 settings = unsafe { *m.as_ptr() };
             }
 
@@ -1030,6 +1072,7 @@ impl WlanBackend for Win32WlanBackend {
             }
 
             let mut fail_reason = WLAN_HOSTED_NETWORK_REASON::default();
+            // SAFETY: `client.handle()` is open, `settings` points to an initialized `WLAN_HOSTED_NETWORK_CONNECTION_SETTINGS` of exact `dwDataSize`, and `fail_reason` is a valid out-pointer.
             let prop_rc = unsafe {
                 WlanHostedNetworkSetProperty(
                     client.handle(),
@@ -1046,12 +1089,14 @@ impl WlanBackend for Win32WlanBackend {
         }
 
         let mut init_reason = WLAN_HOSTED_NETWORK_REASON::default();
+        // SAFETY: `client.handle()` is open and `init_reason` is a valid stack output pointer.
         let init_rc = unsafe { WlanHostedNetworkInitSettings(client.handle(), Some(&mut init_reason), None) };
         if init_rc != ERROR_SUCCESS.0 {
             return Err(map_hosted_reason(init_rc, init_reason, "WlanHostedNetworkInitSettings"));
         }
 
         let mut start_reason = WLAN_HOSTED_NETWORK_REASON::default();
+        // SAFETY: `client.handle()` is open and `start_reason` is a valid stack output pointer.
         let start_rc = unsafe { WlanHostedNetworkStartUsing(client.handle(), Some(&mut start_reason), None) };
         if start_rc != ERROR_SUCCESS.0 {
             return Err(map_hosted_reason(start_rc, start_reason, "WlanHostedNetworkStartUsing"));
@@ -1063,6 +1108,7 @@ impl WlanBackend for Win32WlanBackend {
     fn stop_hosted_network(&self, force: bool) -> NetResult<HostedNetworkStatus> {
         let client = WlanClient::open()?;
         let mut reason = WLAN_HOSTED_NETWORK_REASON::default();
+        // SAFETY: `client.handle()` is open and `reason` is a valid stack output pointer.
         let rc = unsafe {
             if force {
                 WlanHostedNetworkForceStop(client.handle(), Some(&mut reason), None)

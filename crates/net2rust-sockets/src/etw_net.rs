@@ -58,26 +58,32 @@ struct CollectorState {
     max_records: usize,
 }
 
+// SAFETY: ETW invokes `BufferCallback` using the Win32 `system` ABI on the active `ProcessTrace` thread.
 unsafe extern "system" fn etw_buffer_callback(logfile: *mut EVENT_TRACE_LOGFILEW) -> u32 {
     if logfile.is_null() {
         return 0;
     }
+    // SAFETY: `logfile` was checked non-null and ETW guarantees a valid `EVENT_TRACE_LOGFILEW` pointer for the callback duration.
     let ctx = unsafe { (*logfile).Context };
     if ctx.is_null() {
         return 0;
     }
+    // SAFETY: `Context` was initialized from `Box::into_raw(Box<CollectorState>)` and outlives `ProcessTrace`.
     let state = unsafe { &*(ctx.cast::<CollectorState>()) };
     u32::from(!state.stop_flag.load(Ordering::Acquire))
 }
 
+// SAFETY: ETW invokes `EventRecordCallback` using the Win32 `system` ABI for each delivered event record.
 unsafe extern "system" fn etw_event_callback(event_record: *mut EVENT_RECORD) {
     if event_record.is_null() {
         return;
     }
+    // SAFETY: `event_record` was checked non-null and points to a valid `EVENT_RECORD` for the duration of the callback.
     let rec = unsafe { &*event_record };
     if rec.UserContext.is_null() {
         return;
     }
+    // SAFETY: `UserContext` points to `CollectorState` allocated via `Box::into_raw` and reclaimed only after `ProcessTrace` joins.
     let state = unsafe { &*(rec.UserContext.cast::<CollectorState>()) };
     if state.stop_flag.load(Ordering::Acquire) {
         return;
@@ -86,6 +92,7 @@ unsafe extern "system" fn etw_event_callback(event_record: *mut EVENT_RECORD) {
     let user_data = if rec.UserData.is_null() || rec.UserDataLength == 0 {
         Vec::new()
     } else {
+        // SAFETY: `rec.UserData` is non-null and ETW guarantees `rec.UserDataLength` readable bytes during the callback.
         unsafe { std::slice::from_raw_parts(rec.UserData.cast::<u8>(), usize::from(rec.UserDataLength)) }.to_vec()
     };
 
@@ -133,6 +140,7 @@ struct EtwSessionGuard {
 impl EtwSessionGuard {
     fn disable_providers(&mut self) {
         for guid in self.enabled_providers.drain(..) {
+            // SAFETY: `self.session_handle` is an active ETW control handle and `guid` is a valid stack `GUID`.
             unsafe {
                 let _ = EnableTraceEx2(
                     self.session_handle,
@@ -152,6 +160,7 @@ impl EtwSessionGuard {
         self.disable_providers();
         if self.session_handle.Value != 0 {
             let props_ptr = self.props_buf.as_mut_ptr().cast::<EVENT_TRACE_PROPERTIES>();
+            // SAFETY: `props_ptr` points to an 8-byte-aligned buffer sized for `EVENT_TRACE_PROPERTIES` plus logger name, and `session_name_utf16` is NUL-terminated.
             unsafe {
                 let _ = ControlTraceW(
                     self.session_handle,
@@ -167,6 +176,7 @@ impl EtwSessionGuard {
     fn stop_now(&mut self) {
         self.disable_providers();
         if let Some(th) = self.trace_handle.take() {
+            // SAFETY: `th` is a valid consumer handle returned by `OpenTraceW` and closed at most once via `Option::take`.
             let rc = unsafe { CloseTrace(th) };
             let _ = rc == ERROR_SUCCESS || rc == ERROR_CTX_CLOSE_PENDING;
         }
@@ -199,6 +209,7 @@ pub fn capture_provider_window(
 
     let init_props = |buf: &mut [u64]| {
         buf.fill(0);
+        // SAFETY: `buf` is 8-byte aligned, zeroed, and sized >= `size_of::<EVENT_TRACE_PROPERTIES>() + session_name_utf16.len() * 2`.
         let props = unsafe { &mut *(buf.as_mut_ptr().cast::<EVENT_TRACE_PROPERTIES>()) };
         props.Wnode.BufferSize = (buf.len() * 8) as u32;
         props.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
@@ -214,6 +225,7 @@ pub fn capture_provider_window(
 
     init_props(&mut props_buf);
     let mut session_handle = CONTROLTRACE_HANDLE::default();
+    // SAFETY: `props_buf` holds an initialized `EVENT_TRACE_PROPERTIES` with trailing space for NUL-terminated `session_name_utf16`.
     let mut start_rc = unsafe {
         StartTraceW(
             &mut session_handle,
@@ -223,6 +235,7 @@ pub fn capture_provider_window(
     };
     if start_rc == ERROR_ALREADY_EXISTS {
         init_props(&mut props_buf);
+        // SAFETY: Stops any pre-existing ETW session with the same NUL-terminated name using a freshly initialized properties buffer.
         unsafe {
             let _ = ControlTraceW(
                 CONTROLTRACE_HANDLE::default(),
@@ -232,6 +245,7 @@ pub fn capture_provider_window(
             );
         }
         init_props(&mut props_buf);
+        // SAFETY: Retries `StartTraceW` with freshly re-initialized `props_buf` and NUL-terminated `session_name_utf16`.
         start_rc = unsafe {
             StartTraceW(
                 &mut session_handle,
@@ -261,6 +275,7 @@ pub fn capture_provider_window(
         enabled_providers: Vec::new(),
     };
 
+    // SAFETY: `guard.session_handle` is a live ETW session handle and `provider` is a valid `GUID` reference.
     let enable_rc = unsafe {
         EnableTraceEx2(
             guard.session_handle,
@@ -309,8 +324,10 @@ pub fn capture_provider_window(
     logfile.BufferCallback = Some(etw_buffer_callback);
     logfile.Context = collector_ptr.cast::<c_void>();
 
+    // SAFETY: `logfile` references a NUL-terminated `LoggerName`, valid `system` callbacks, and `collector_ptr` live until trace close.
     let trace_handle = unsafe { OpenTraceW(&mut logfile) };
     if trace_handle.Value == u64::MAX {
+        // SAFETY: `OpenTraceW` failed, so no callbacks can run and `collector_ptr` is uniquely owned here.
         unsafe {
             drop(Box::from_raw(collector_ptr));
         }
@@ -323,6 +340,7 @@ pub fn capture_provider_window(
     let th_val = trace_handle.Value;
     let join_handle = std::thread::spawn(move || {
         let handles = [PROCESSTRACE_HANDLE { Value: th_val }];
+        // SAFETY: `handles[0]` is a valid consumer handle opened by `OpenTraceW` and `collector_ptr` stays alive until this thread joins.
         unsafe {
             let _ = ProcessTrace(&handles, None, None);
         }
@@ -340,6 +358,7 @@ pub fn capture_provider_window(
     // all in-window buffers cleanly before setting stop_flag=true.
     if !stop_flag.load(Ordering::Acquire) {
         guard.disable_providers();
+        // SAFETY: `guard.session_handle` is active, `session_name_utf16` is NUL-terminated, and `props_buf` holds an initialized `EVENT_TRACE_PROPERTIES`.
         unsafe {
             let _ = ControlTraceW(
                 guard.session_handle,
@@ -360,7 +379,7 @@ pub fn capture_provider_window(
     guard.stop_now();
     let _ = join_handle.join();
 
-    // Safe to reclaim collector_ptr now that ProcessTrace has returned and joined.
+    // SAFETY: `ProcessTrace` has returned and its worker thread has joined, so `collector_ptr` is uniquely owned again.
     let boxed = unsafe { Box::from_raw(collector_ptr) };
     let records = boxed
         .records
@@ -393,8 +412,10 @@ pub fn replay_etl_file(path: &Path, expected_provider: Option<&str>) -> NetResul
     logfile.Anonymous1.ProcessTraceMode = PROCESS_TRACE_MODE_EVENT_RECORD;
     logfile.Anonymous2.EventRecordCallback = Some(etw_event_callback);
 
+    // SAFETY: `logfile` references NUL-terminated `wide_path`, valid `system` callbacks, and `collector_ptr` live until `CloseTrace`.
     let trace_handle = unsafe { OpenTraceW(&mut logfile) };
     if trace_handle.Value == u64::MAX {
+        // SAFETY: `OpenTraceW` failed so no callbacks are active and `collector_ptr` is uniquely owned here.
         unsafe {
             drop(Box::from_raw(collector_ptr));
         }
@@ -405,11 +426,14 @@ pub fn replay_etl_file(path: &Path, expected_provider: Option<&str>) -> NetResul
     }
 
     let handles = [trace_handle];
+    // SAFETY: `handles` holds the valid `PROCESSTRACE_HANDLE` returned by `OpenTraceW` and `collector_ptr` outlives `ProcessTrace`.
     let proc_rc = unsafe { ProcessTrace(&handles, None, None) };
+    // SAFETY: Closes the valid `PROCESSTRACE_HANDLE` after `ProcessTrace` has completed synchronously on this thread.
     unsafe {
         let _ = CloseTrace(trace_handle);
     }
 
+    // SAFETY: `ProcessTrace` and `CloseTrace` have finished, restoring unique ownership of `collector_ptr`.
     let boxed = unsafe { Box::from_raw(collector_ptr) };
     if proc_rc != ERROR_SUCCESS && !(proc_rc == ERROR_CANCELLED && stop_flag_check.load(Ordering::Acquire)) {
         return Err(NetError::ParseError(format!(
