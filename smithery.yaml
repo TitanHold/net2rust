@@ -8,11 +8,12 @@ license: "Apache-2.0"
 
 entrypoint:
   type: stdio
-  command: net2rust-mcp
+  command: net2rust
+  args: [mcp]
 
 build:
   type: cargo
-  crate: net2rust-mcp
+  crate: net2rust-cli
 
 # All 68 MCP endpoints (55 read-only TableProviders + 13 policy-gated ActionCommands)
 tools:

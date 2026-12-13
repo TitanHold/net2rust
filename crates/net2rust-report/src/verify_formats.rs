@@ -793,7 +793,77 @@ pub(crate) fn verify_markdown_title_line(raw_title: &[u8], depth: usize) -> Resu
     }
 }
 
+pub(crate) fn is_valid_escaped_markdown_cell(raw: &[u8]) -> bool {
+    let mut i = 0usize;
+    while i < raw.len() {
+        match raw[i] {
+            b'[' | b']' | b'`' | b'|' | b'>' => return false,
+            b'<' => {
+                if raw[i..].starts_with(b"<br>") {
+                    i += 4;
+                } else {
+                    return false;
+                }
+            }
+            b'\\' => {
+                let Some(&next) = raw.get(i + 1) else {
+                    return false;
+                };
+                if !matches!(next, b'\\' | b'|' | b'[' | b']' | b'`') {
+                    return false;
+                }
+                i += 2;
+            }
+            b'&' => {
+                if raw[i..].starts_with(b"&amp;") {
+                    i += 5;
+                } else if raw[i..].starts_with(b"&lt;") || raw[i..].starts_with(b"&gt;") {
+                    i += 4;
+                } else {
+                    return false;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    true
+}
+
+pub(crate) fn unescape_strict_markdown_cell(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < raw.len() {
+        if raw[i] == b'\\'
+            && let Some(&next) = raw.get(i + 1)
+            && matches!(next, b'\\' | b'|' | b'[' | b']' | b'`')
+        {
+            out.push(next);
+            i += 2;
+        } else if raw[i..].starts_with(b"&lt;") {
+            out.push(b'<');
+            i += 4;
+        } else if raw[i..].starts_with(b"&gt;") {
+            out.push(b'>');
+            i += 4;
+        } else if raw[i..].starts_with(b"&amp;") {
+            out.push(b'&');
+            i += 5;
+        } else if raw[i..].starts_with(b"<br>") {
+            out.push(b'\n');
+            i += 4;
+        } else {
+            out.push(raw[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
 pub(crate) fn verify_markdown_table_cell(cell: &[u8], depth: usize) -> Result<(), ReportError> {
+    if is_valid_escaped_markdown_cell(cell) {
+        let unescaped = unescape_strict_markdown_cell(cell);
+        return assert_r4_clean_decoded_cell_with_depth(&unescaped, depth);
+    }
     let full_unescaped = unescape_markdown_cell(cell);
     match assert_r4_clean_decoded_cell_with_depth(&full_unescaped, depth) {
         Ok(()) => Ok(()),

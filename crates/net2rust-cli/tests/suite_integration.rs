@@ -255,7 +255,11 @@ fn test_metadata_smithery_and_mcp_json_parity() {
     let mcp_raw = fs::read_to_string(root.join("mcp.json")).unwrap();
     let mcp_json: Value = serde_json::from_str(&mcp_raw).unwrap();
 
-    assert_eq!(mcp_json["mcpServers"]["net2rust"]["command"], json!("net2rust-mcp"));
+    assert_eq!(mcp_json["mcpServers"]["net2rust"]["command"], json!("net2rust"));
+    assert_eq!(mcp_json["mcpServers"]["net2rust"]["args"], json!(["mcp"]));
+    assert!(smithery_raw.contains("command: net2rust"));
+    assert!(smithery_raw.contains("args: [mcp]"));
+    assert!(smithery_raw.contains("crate: net2rust-cli"));
 
     let descriptors = all_tool_descriptors();
     let ctx = net2rust_core::NetContext::offline(Default::default());

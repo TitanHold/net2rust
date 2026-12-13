@@ -34,3 +34,6 @@ windows = { workspace = true, features = [
     "Win32_NetworkManagement_WNet",
     "Win32_Networking_WinHttp",
 ] }
+
+[lints]
+workspace = true

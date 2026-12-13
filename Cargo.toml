@@ -100,6 +100,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
+    "Win32_System_SystemInformation",
     "Win32_System_IO",
     "Win32_System_Com",
     "Win32_System_Ole",
@@ -116,6 +117,9 @@ windows = { version = "0.62", features = [
     "Devices_Bluetooth_Advertisement",
     "Storage_Streams",
 ] }
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
 
 [profile.dev.package.clap]
 opt-level = 2

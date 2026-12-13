@@ -1,8 +1,8 @@
 use std::ffi::c_void;
 use std::mem::size_of;
-use std::ptr::null_mut;
+use std::ptr::{self, null_mut};
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use net2rust_core::{MacAddr, NetError, NetResult, sanitize_wlan_profile_xml};
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_BAD_PROFILE, ERROR_BUSY, ERROR_DEVICE_NOT_AVAILABLE, ERROR_DEVICE_NOT_CONNECTED,
@@ -19,16 +19,17 @@ use windows::Win32::NetworkManagement::WiFi::{
     DOT11_CIPHER_ALGO_BIP_GMAC_256, DOT11_CIPHER_ALGO_CCMP, DOT11_CIPHER_ALGO_CCMP_256, DOT11_CIPHER_ALGO_GCMP,
     DOT11_CIPHER_ALGO_GCMP_256, DOT11_CIPHER_ALGO_NONE, DOT11_CIPHER_ALGO_TKIP, DOT11_CIPHER_ALGO_WEP,
     DOT11_CIPHER_ALGO_WEP40, DOT11_CIPHER_ALGO_WEP104, DOT11_CIPHER_ALGORITHM, DOT11_PHY_TYPE, DOT11_SSID,
-    WLAN_API_VERSION, WLAN_AVAILABLE_NETWORK_CONNECTED, WLAN_AVAILABLE_NETWORK_HAS_PROFILE,
+    WLAN_API_VERSION, WLAN_AVAILABLE_NETWORK, WLAN_AVAILABLE_NETWORK_CONNECTED, WLAN_AVAILABLE_NETWORK_HAS_PROFILE,
     WLAN_AVAILABLE_NETWORK_INCLUDE_ALL_ADHOC_PROFILES, WLAN_AVAILABLE_NETWORK_INCLUDE_ALL_MANUAL_HIDDEN_PROFILES,
     WLAN_AVAILABLE_NETWORK_LIST, WLAN_BSS_ENTRY, WLAN_BSS_LIST, WLAN_CONNECTION_ATTRIBUTES,
-    WLAN_HOSTED_NETWORK_CONNECTION_SETTINGS, WLAN_HOSTED_NETWORK_REASON, WLAN_HOSTED_NETWORK_STATUS,
-    WLAN_INTERFACE_INFO_LIST, WLAN_INTERFACE_STATE, WLAN_OPCODE_VALUE_TYPE, WLAN_PROFILE_INFO_LIST, WLAN_STATISTICS,
-    WlanCloseHandle, WlanDeleteProfile, WlanEnumInterfaces, WlanFreeMemory, WlanGetAvailableNetworkList,
-    WlanGetNetworkBssList, WlanGetProfile, WlanGetProfileList, WlanHostedNetworkForceStop,
-    WlanHostedNetworkInitSettings, WlanHostedNetworkQueryProperty, WlanHostedNetworkQueryStatus,
-    WlanHostedNetworkSetProperty, WlanHostedNetworkStartUsing, WlanHostedNetworkStopUsing, WlanOpenHandle,
-    WlanQueryInterface, WlanReasonCodeToString, WlanScan, WlanSetProfile, WlanSetProfilePosition, dot11_BSS_type_any,
+    WLAN_HOSTED_NETWORK_CONNECTION_SETTINGS, WLAN_HOSTED_NETWORK_PEER_STATE, WLAN_HOSTED_NETWORK_REASON,
+    WLAN_HOSTED_NETWORK_STATUS, WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST, WLAN_INTERFACE_STATE,
+    WLAN_OPCODE_VALUE_TYPE, WLAN_PROFILE_INFO, WLAN_PROFILE_INFO_LIST, WLAN_STATISTICS, WlanCloseHandle,
+    WlanDeleteProfile, WlanEnumInterfaces, WlanFreeMemory, WlanGetAvailableNetworkList, WlanGetNetworkBssList,
+    WlanGetProfile, WlanGetProfileList, WlanHostedNetworkForceStop, WlanHostedNetworkInitSettings,
+    WlanHostedNetworkQueryProperty, WlanHostedNetworkQueryStatus, WlanHostedNetworkSetProperty,
+    WlanHostedNetworkStartUsing, WlanHostedNetworkStopUsing, WlanOpenHandle, WlanQueryInterface,
+    WlanReasonCodeToString, WlanScan, WlanSetProfile, WlanSetProfilePosition, dot11_BSS_type_any,
     dot11_BSS_type_independent, dot11_BSS_type_infrastructure, dot11_phy_type_dmg, dot11_phy_type_dsss,
     dot11_phy_type_eht, dot11_phy_type_erp, dot11_phy_type_fhss, dot11_phy_type_he, dot11_phy_type_hrdsss,
     dot11_phy_type_ht, dot11_phy_type_irbaseband, dot11_phy_type_ofdm, dot11_phy_type_vht, wlan_connection_mode_auto,
@@ -378,6 +379,254 @@ fn cipher_algo_label(c: DOT11_CIPHER_ALGORITHM) -> String {
 #[derive(Debug, Default)]
 pub struct Win32WlanBackend;
 
+/// # Safety
+/// `list_ptr` must be non-null, aligned, and point to a `WLAN_INTERFACE_INFO_LIST` buffer
+/// holding `dwNumberOfItems` contiguous initialized `WLAN_INTERFACE_INFO` entries.
+unsafe fn parse_interface_list(list_ptr: *const WLAN_INTERFACE_INFO_LIST) -> Vec<(GUID, WlanInterfaceInfo)> {
+    // SAFETY: Caller guarantees `list_ptr` points to a readable `WLAN_INTERFACE_INFO_LIST` header.
+    let count = unsafe { ptr::addr_of!((*list_ptr).dwNumberOfItems).read() } as usize;
+    if count == 0 {
+        return Vec::new();
+    }
+    // SAFETY: `addr_of!((*list_ptr).InterfaceInfo)` projects the trailing flexible array without creating `&WLAN_INTERFACE_INFO_LIST` that narrows provenance.
+    let info_ptr = unsafe { ptr::addr_of!((*list_ptr).InterfaceInfo) }.cast::<WLAN_INTERFACE_INFO>();
+    // SAFETY: Caller guarantees `dwNumberOfItems` contiguous initialized `WLAN_INTERFACE_INFO` entries starting at `info_ptr`.
+    let slice = unsafe { std::slice::from_raw_parts(info_ptr, count) };
+    let mut out = Vec::with_capacity(count);
+    for info in slice {
+        let guid = info.InterfaceGuid;
+        out.push((
+            guid,
+            WlanInterfaceInfo {
+                guid: guid_to_string(&guid),
+                description: utf16_array_to_string(&info.strInterfaceDescription),
+                state: interface_state_label(info.isState).to_string(),
+                mac_address: None,
+            },
+        ));
+    }
+    out
+}
+
+/// # Safety
+/// `raw` must be non-null, aligned, and point to a `WLAN_BSS_LIST` allocation of at least `dwTotalSize` bytes.
+unsafe fn parse_bss_list(raw: *const WLAN_BSS_LIST, iface: &WlanInterfaceInfo, records: &mut Vec<WlanBssRecord>) {
+    // SAFETY: Caller guarantees `raw` points to a readable `WLAN_BSS_LIST` header.
+    let total_size = unsafe { ptr::addr_of!((*raw).dwTotalSize).read() } as usize;
+    // SAFETY: Caller guarantees `raw` points to a readable `WLAN_BSS_LIST` header.
+    let count = unsafe { ptr::addr_of!((*raw).dwNumberOfItems).read() } as usize;
+    let entries_off = std::mem::offset_of!(WLAN_BSS_LIST, wlanBssEntries);
+    if total_size < entries_off || count == 0 {
+        return;
+    }
+    // SAFETY: `total_size >= entries_off` guarantees `wlanBssEntries` offset lies within `raw`, and `addr_of!` preserves full allocation provenance.
+    let entries_base = unsafe { ptr::addr_of!((*raw).wlanBssEntries) }.cast::<WLAN_BSS_ENTRY>();
+
+    for i in 0..count {
+        let Some(entry_off_from_list) = i
+            .checked_mul(size_of::<WLAN_BSS_ENTRY>())
+            .and_then(|off| entries_off.checked_add(off))
+        else {
+            break;
+        };
+        let Some(entry_end) = entry_off_from_list.checked_add(size_of::<WLAN_BSS_ENTRY>()) else {
+            break;
+        };
+        if entry_end > total_size {
+            break;
+        }
+        // SAFETY: `entries_off + (i + 1) * size_of::<WLAN_BSS_ENTRY>() <= total_size` proves `entries_base.add(i)` and the full `WLAN_BSS_ENTRY` lie in-bounds.
+        let entry_ptr = unsafe { entries_base.add(i) };
+        // SAFETY: `entry_ptr` is aligned and `[entry_off_from_list, entry_end)` lies inside `raw`'s `dwTotalSize` allocation.
+        let entry = unsafe { &*entry_ptr };
+
+        let ie_off = entry.ulIeOffset as usize;
+        let ie_size = entry.ulIeSize as usize;
+        let raw_ies = if ie_size > 0 && ie_off >= size_of::<WLAN_BSS_ENTRY>() {
+            if let Some(ie_end) = entry_off_from_list
+                .checked_add(ie_off)
+                .and_then(|start| start.checked_add(ie_size))
+                && ie_end <= total_size
+            {
+                // SAFETY: `entry_ptr` preserves full `raw` provenance and `entry_off_from_list + ulIeOffset + ulIeSize <= total_size` proves the IE slice is in-bounds.
+                unsafe {
+                    let ie_ptr = entry_ptr.cast::<u8>().add(ie_off);
+                    std::slice::from_raw_parts(ie_ptr, ie_size).to_vec()
+                }
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
+
+        let rate_len = (entry.wlanRateSet.uRateSetLength as usize).min(entry.wlanRateSet.usRateSet.len());
+        let rate_set_kbps: Vec<u32> = entry.wlanRateSet.usRateSet[..rate_len]
+            .iter()
+            .map(|&r| u32::from(r & 0x7FFF) * 500)
+            .collect();
+
+        records.push(WlanBssRecord {
+            interface_guid: iface.guid.clone(),
+            interface_name: iface.description.clone(),
+            ssid: dot11_ssid_to_string(&entry.dot11Ssid),
+            bssid: MacAddr::new(entry.dot11Bssid),
+            bss_type: bss_type_label(entry.dot11BssType).to_string(),
+            phy_type: phy_type_label(entry.dot11BssPhyType).to_string(),
+            rssi_dbm: entry.lRssi,
+            signal_pct: entry.uLinkQuality,
+            in_reg_domain: entry.bInRegDomain,
+            beacon_period_tu: entry.usBeaconPeriod,
+            capability_info: entry.usCapabilityInformation,
+            center_freq_khz: entry.ulChCenterFrequency,
+            rate_set_kbps,
+            raw_ies,
+        });
+    }
+}
+
+/// # Safety
+/// `list_ptr` must be non-null, aligned, and point to a `WLAN_AVAILABLE_NETWORK_LIST` buffer
+/// holding `dwNumberOfItems` contiguous initialized `WLAN_AVAILABLE_NETWORK` entries.
+unsafe fn parse_available_network_list(
+    list_ptr: *const WLAN_AVAILABLE_NETWORK_LIST,
+    iface: &WlanInterfaceInfo,
+    now: DateTime<Utc>,
+    out: &mut Vec<WlanAvailableNetwork>,
+) {
+    // SAFETY: Caller guarantees `list_ptr` points to a readable `WLAN_AVAILABLE_NETWORK_LIST` header.
+    let count = unsafe { ptr::addr_of!((*list_ptr).dwNumberOfItems).read() } as usize;
+    if count == 0 {
+        return;
+    }
+    // SAFETY: `addr_of!((*list_ptr).Network)` projects the trailing flexible array without creating `&WLAN_AVAILABLE_NETWORK_LIST`.
+    let nets_ptr = unsafe { ptr::addr_of!((*list_ptr).Network) }.cast::<WLAN_AVAILABLE_NETWORK>();
+    // SAFETY: Caller guarantees `dwNumberOfItems` contiguous initialized `WLAN_AVAILABLE_NETWORK` entries starting at `nets_ptr`.
+    let nets = unsafe { std::slice::from_raw_parts(nets_ptr, count) };
+
+    for n in nets {
+        let phy_cnt = (n.uNumberOfPhyTypes as usize).min(n.dot11PhyTypes.len());
+        let phy_types = n.dot11PhyTypes[..phy_cnt]
+            .iter()
+            .map(|&p| phy_type_label(p).to_string())
+            .collect();
+
+        out.push(WlanAvailableNetwork {
+            interface_guid: iface.guid.clone(),
+            interface_name: iface.description.clone(),
+            profile_name: utf16_array_to_string(&n.strProfileName),
+            ssid: dot11_ssid_to_string(&n.dot11Ssid),
+            bss_type: bss_type_label(n.dot11BssType).to_string(),
+            number_of_bssids: n.uNumberOfBssids,
+            connectable: n.bNetworkConnectable.as_bool(),
+            not_connectable_reason: n.wlanNotConnectableReason,
+            phy_types,
+            signal_quality_pct: n.wlanSignalQuality,
+            security_enabled: n.bSecurityEnabled.as_bool(),
+            default_auth_algo: auth_algo_label(n.dot11DefaultAuthAlgorithm),
+            default_cipher_algo: cipher_algo_label(n.dot11DefaultCipherAlgorithm),
+            connected: (n.dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) != 0,
+            has_profile: (n.dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) != 0,
+            detected_at: now,
+        });
+    }
+}
+
+/// # Safety
+/// `list_ptr` must be non-null, aligned, and point to a `WLAN_PROFILE_INFO_LIST` buffer
+/// holding `dwNumberOfItems` contiguous initialized `WLAN_PROFILE_INFO` entries.
+unsafe fn parse_profile_list_entries(list_ptr: *const WLAN_PROFILE_INFO_LIST) -> Vec<(String, u32)> {
+    // SAFETY: Caller guarantees `list_ptr` points to a readable `WLAN_PROFILE_INFO_LIST` header.
+    let count = unsafe { ptr::addr_of!((*list_ptr).dwNumberOfItems).read() } as usize;
+    if count == 0 {
+        return Vec::new();
+    }
+    // SAFETY: `addr_of!((*list_ptr).ProfileInfo)` projects the trailing flexible array without creating `&WLAN_PROFILE_INFO_LIST`.
+    let items_ptr = unsafe { ptr::addr_of!((*list_ptr).ProfileInfo) }.cast::<WLAN_PROFILE_INFO>();
+    // SAFETY: Caller guarantees `dwNumberOfItems` contiguous initialized `WLAN_PROFILE_INFO` entries starting at `items_ptr`.
+    let items = unsafe { std::slice::from_raw_parts(items_ptr, count) };
+    items
+        .iter()
+        .map(|pinfo| (utf16_array_to_string(&pinfo.strProfileName), pinfo.dwFlags))
+        .collect()
+}
+
+/// # Safety
+/// `raw` must be non-null, aligned, and point to a `WLAN_HOSTED_NETWORK_STATUS` buffer
+/// holding `dwNumberOfPeers` contiguous initialized `WLAN_HOSTED_NETWORK_PEER_STATE` entries.
+unsafe fn parse_hosted_network_status(
+    raw: *const WLAN_HOSTED_NETWORK_STATUS,
+    ssid: Option<String>,
+    max_peers: u32,
+) -> HostedNetworkStatus {
+    // SAFETY: Caller guarantees `raw` points to a readable `WLAN_HOSTED_NETWORK_STATUS` header; reading each `Copy` header field individually avoids creating `&WLAN_HOSTED_NETWORK_STATUS`.
+    let (hosted_state, ip_device_id, bssid_bytes, phy_type, channel_freq_khz, active_peers) = unsafe {
+        (
+            ptr::addr_of!((*raw).HostedNetworkState).read(),
+            ptr::addr_of!((*raw).IPDeviceID).read(),
+            ptr::addr_of!((*raw).wlanHostedNetworkBSSID).read(),
+            ptr::addr_of!((*raw).dot11PhyType).read(),
+            ptr::addr_of!((*raw).ulChannelFrequency).read(),
+            ptr::addr_of!((*raw).dwNumberOfPeers).read(),
+        )
+    };
+
+    let state_str = if hosted_state == wlan_hosted_network_active {
+        "Active"
+    } else if hosted_state == wlan_hosted_network_idle {
+        "Idle"
+    } else {
+        "Unavailable"
+    };
+
+    let peer_count = active_peers as usize;
+    let peers_slice = if peer_count == 0 {
+        &[]
+    } else {
+        // SAFETY: `addr_of!((*raw).PeerList)` projects the trailing flexible array without creating `&WLAN_HOSTED_NETWORK_STATUS`.
+        let peers_ptr = unsafe { ptr::addr_of!((*raw).PeerList) }.cast::<WLAN_HOSTED_NETWORK_PEER_STATE>();
+        // SAFETY: Caller guarantees `dwNumberOfPeers` contiguous initialized `WLAN_HOSTED_NETWORK_PEER_STATE` entries starting at `peers_ptr`.
+        unsafe { std::slice::from_raw_parts(peers_ptr, peer_count) }
+    };
+    let peers = peers_slice
+        .iter()
+        .map(|p| HostedNetworkPeer {
+            mac_address: MacAddr::new(p.PeerMacAddress),
+            auth_state: if p.PeerAuthState == wlan_hosted_network_peer_state_authenticated {
+                "Authenticated".to_string()
+            } else {
+                "Invalid".to_string()
+            },
+        })
+        .collect();
+
+    let bssid = if bssid_bytes == [0; 6] {
+        None
+    } else {
+        Some(MacAddr::new(bssid_bytes))
+    };
+
+    let adapter_guid = if ip_device_id == GUID::zeroed() {
+        None
+    } else {
+        Some(guid_to_string(&ip_device_id))
+    };
+
+    let _ = channel_from_freq_khz(channel_freq_khz);
+
+    HostedNetworkStatus {
+        state: state_str.to_string(),
+        adapter_guid,
+        bssid,
+        ssid,
+        max_peers,
+        active_peers,
+        phy_type: Some(phy_type_label(phy_type).to_string()),
+        channel_freq_khz: (channel_freq_khz > 0).then_some(channel_freq_khz),
+        peers,
+    }
+}
+
 impl Win32WlanBackend {
     pub fn new() -> Self {
         Self
@@ -393,28 +642,8 @@ impl Win32WlanBackend {
         let Some(mem) = WlanMem::from_raw(ptr) else {
             return Ok(Vec::new());
         };
-        // SAFETY: `mem.as_ptr()` is non-null and points to a `WLAN_INTERFACE_INFO_LIST` allocated by `WlanEnumInterfaces`.
-        let list = unsafe { &*mem.as_ptr() };
-        let count = list.dwNumberOfItems as usize;
-        if count == 0 {
-            return Ok(Vec::new());
-        }
-        // SAFETY: `WlanEnumInterfaces` allocates a trailing flexible array of `dwNumberOfItems` `WLAN_INTERFACE_INFO` entries.
-        let slice = unsafe { std::slice::from_raw_parts(list.InterfaceInfo.as_ptr(), count) };
-        let mut out = Vec::with_capacity(count);
-        for info in slice {
-            let guid = info.InterfaceGuid;
-            out.push((
-                guid,
-                WlanInterfaceInfo {
-                    guid: guid_to_string(&guid),
-                    description: utf16_array_to_string(&info.strInterfaceDescription),
-                    state: interface_state_label(info.isState).to_string(),
-                    mac_address: None,
-                },
-            ));
-        }
-        Ok(out)
+        // SAFETY: `mem.as_ptr()` is non-null and `WlanEnumInterfaces` allocates `dwNumberOfItems` contiguous `WLAN_INTERFACE_INFO` entries valid until `mem` drops.
+        Ok(unsafe { parse_interface_list(mem.as_ptr()) })
     }
 }
 
@@ -471,71 +700,9 @@ impl WlanBackend for Win32WlanBackend {
             let Some(mem) = WlanMem::from_raw(bss_ptr) else {
                 continue;
             };
-            // SAFETY: `mem.as_ptr()` is non-null and points to the `WLAN_BSS_LIST` header owned by `mem`.
-            let list = unsafe { &*mem.as_ptr() };
-            let list_start = mem.as_ptr() as usize;
-            let Some(list_end) = list_start.checked_add(list.dwTotalSize as usize) else {
-                continue;
-            };
-            let count = list.dwNumberOfItems as usize;
-            let entries_base = list.wlanBssEntries.as_ptr();
-
-            for i in 0..count {
-                // SAFETY: `i < count` (`dwNumberOfItems`) and the resulting address is bounds-checked against `list_end` before dereference.
-                let entry_ptr = unsafe { entries_base.add(i) };
-                let entry_addr = entry_ptr as usize;
-                let Some(entry_end) = entry_addr.checked_add(size_of::<WLAN_BSS_ENTRY>()) else {
-                    break;
-                };
-                if entry_end > list_end {
-                    break;
-                }
-                // SAFETY: `entry_ptr` is aligned and `[entry_addr, entry_end)` lies within the `dwTotalSize` allocation owned by `mem`.
-                let entry = unsafe { &*entry_ptr };
-
-                let raw_ies = if entry.ulIeSize > 0 && (entry.ulIeOffset as usize) >= size_of::<WLAN_BSS_ENTRY>() {
-                    if let Some(ie_start) = entry_addr.checked_add(entry.ulIeOffset as usize) {
-                        if let Some(ie_end) = ie_start.checked_add(entry.ulIeSize as usize) {
-                            if ie_end <= list_end {
-                                // SAFETY: `[ie_start, ie_end)` was verified without overflow to lie inside `[list_start, list_end)`.
-                                unsafe { std::slice::from_raw_parts(ie_start as *const u8, entry.ulIeSize as usize) }
-                                    .to_vec()
-                            } else {
-                                Vec::new()
-                            }
-                        } else {
-                            Vec::new()
-                        }
-                    } else {
-                        Vec::new()
-                    }
-                } else {
-                    Vec::new()
-                };
-
-                let rate_len = (entry.wlanRateSet.uRateSetLength as usize).min(entry.wlanRateSet.usRateSet.len());
-                let rate_set_kbps: Vec<u32> = entry.wlanRateSet.usRateSet[..rate_len]
-                    .iter()
-                    .map(|&r| u32::from(r & 0x7FFF) * 500)
-                    .collect();
-
-                records.push(WlanBssRecord {
-                    interface_guid: iface.guid.clone(),
-                    interface_name: iface.description.clone(),
-                    ssid: dot11_ssid_to_string(&entry.dot11Ssid),
-                    bssid: MacAddr::new(entry.dot11Bssid),
-                    bss_type: bss_type_label(entry.dot11BssType).to_string(),
-                    phy_type: phy_type_label(entry.dot11BssPhyType).to_string(),
-                    rssi_dbm: entry.lRssi,
-                    signal_pct: entry.uLinkQuality,
-                    in_reg_domain: entry.bInRegDomain,
-                    beacon_period_tu: entry.usBeaconPeriod,
-                    capability_info: entry.usCapabilityInformation,
-                    center_freq_khz: entry.ulChCenterFrequency,
-                    rate_set_kbps,
-                    raw_ies,
-                });
-            }
+            let raw: *const WLAN_BSS_LIST = mem.as_ptr();
+            // SAFETY: `raw` is non-null and points to the `WLAN_BSS_LIST` allocation owned by `mem`.
+            unsafe { parse_bss_list(raw, &iface, &mut records) };
         }
 
         Ok(records)
@@ -573,38 +740,8 @@ impl WlanBackend for Win32WlanBackend {
             let Some(mem) = WlanMem::from_raw(net_ptr) else {
                 continue;
             };
-            // SAFETY: `mem.as_ptr()` is non-null and points to `WLAN_AVAILABLE_NETWORK_LIST` owned by `mem`.
-            let list = unsafe { &*mem.as_ptr() };
-            let count = list.dwNumberOfItems as usize;
-            // SAFETY: `WlanGetAvailableNetworkList` allocates `dwNumberOfItems` contiguous `WLAN_AVAILABLE_NETWORK` entries in `list.Network`.
-            let nets = unsafe { std::slice::from_raw_parts(list.Network.as_ptr(), count) };
-
-            for n in nets {
-                let phy_cnt = (n.uNumberOfPhyTypes as usize).min(n.dot11PhyTypes.len());
-                let phy_types = n.dot11PhyTypes[..phy_cnt]
-                    .iter()
-                    .map(|&p| phy_type_label(p).to_string())
-                    .collect();
-
-                out.push(WlanAvailableNetwork {
-                    interface_guid: iface.guid.clone(),
-                    interface_name: iface.description.clone(),
-                    profile_name: utf16_array_to_string(&n.strProfileName),
-                    ssid: dot11_ssid_to_string(&n.dot11Ssid),
-                    bss_type: bss_type_label(n.dot11BssType).to_string(),
-                    number_of_bssids: n.uNumberOfBssids,
-                    connectable: n.bNetworkConnectable.as_bool(),
-                    not_connectable_reason: n.wlanNotConnectableReason,
-                    phy_types,
-                    signal_quality_pct: n.wlanSignalQuality,
-                    security_enabled: n.bSecurityEnabled.as_bool(),
-                    default_auth_algo: auth_algo_label(n.dot11DefaultAuthAlgorithm),
-                    default_cipher_algo: cipher_algo_label(n.dot11DefaultCipherAlgorithm),
-                    connected: (n.dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) != 0,
-                    has_profile: (n.dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) != 0,
-                    detected_at: now,
-                });
-            }
+            // SAFETY: `mem.as_ptr()` is non-null and `WlanGetAvailableNetworkList` allocates `dwNumberOfItems` contiguous `WLAN_AVAILABLE_NETWORK` entries valid until `mem` drops.
+            unsafe { parse_available_network_list(mem.as_ptr(), &iface, now, &mut out) };
         }
 
         Ok(out)
@@ -792,14 +929,10 @@ impl WlanBackend for Win32WlanBackend {
             let Some(mem) = WlanMem::from_raw(list_ptr) else {
                 continue;
             };
-            // SAFETY: `mem.as_ptr()` is non-null and points to `WLAN_PROFILE_INFO_LIST` owned by `mem`.
-            let list = unsafe { &*mem.as_ptr() };
-            let count = list.dwNumberOfItems as usize;
-            // SAFETY: `WlanGetProfileList` allocates `dwNumberOfItems` contiguous `WLAN_PROFILE_INFO` entries in `list.ProfileInfo`.
-            let items = unsafe { std::slice::from_raw_parts(list.ProfileInfo.as_ptr(), count) };
+            // SAFETY: `mem.as_ptr()` is non-null and `WlanGetProfileList` allocates `dwNumberOfItems` contiguous `WLAN_PROFILE_INFO` entries valid until `mem` drops.
+            let items = unsafe { parse_profile_list_entries(mem.as_ptr()) };
 
-            for (pos, pinfo) in items.iter().enumerate() {
-                let pname = utf16_array_to_string(&pinfo.strProfileName);
+            for (pos, (pname, profile_flags)) in items.into_iter().enumerate() {
                 let pname_w = HSTRING::from(pname.as_str());
                 let mut xml_ptr = PWSTR::null();
                 // STRICT R4: flags initialized to 0 (WLAN_PROFILE_READ_FLAGS), never requesting plaintext keys.
@@ -827,7 +960,7 @@ impl WlanBackend for Win32WlanBackend {
                     interface_guid: iface.guid.clone(),
                     interface_name: iface.description.clone(),
                     profile_name: pname,
-                    flags: pinfo.dwFlags,
+                    flags: profile_flags,
                     position: pos as u32,
                     sanitized_xml,
                 });
@@ -934,17 +1067,6 @@ impl WlanBackend for Win32WlanBackend {
                 "WlanHostedNetworkQueryStatus returned null".to_string(),
             ));
         };
-        // SAFETY: `mem.as_ptr()` is non-null and points to `WLAN_HOSTED_NETWORK_STATUS` owned by `mem`.
-        let status = unsafe { &*mem.as_ptr() };
-
-        let state_str = if status.HostedNetworkState == wlan_hosted_network_active {
-            "Active"
-        } else if status.HostedNetworkState == wlan_hosted_network_idle {
-            "Idle"
-        } else {
-            "Unavailable"
-        };
-
         // Query connection settings (SSID & max peers). Never query secondary key (R4).
         let mut prop_size = 0u32;
         let mut prop_ptr: *mut c_void = null_mut();
@@ -973,54 +1095,8 @@ impl WlanBackend for Win32WlanBackend {
             (None, 0)
         };
 
-        let peer_count = status.dwNumberOfPeers as usize;
-        let peers_slice = if peer_count > 0 {
-            // SAFETY: `WlanHostedNetworkQueryStatus` allocates `dwNumberOfPeers` contiguous `WLAN_HOSTED_NETWORK_PEER_STATE` entries in `PeerList`.
-            unsafe { std::slice::from_raw_parts(status.PeerList.as_ptr(), peer_count) }
-        } else {
-            &[]
-        };
-        let peers = peers_slice
-            .iter()
-            .map(|p| HostedNetworkPeer {
-                mac_address: MacAddr::new(p.PeerMacAddress),
-                auth_state: if p.PeerAuthState == wlan_hosted_network_peer_state_authenticated {
-                    "Authenticated".to_string()
-                } else {
-                    "Invalid".to_string()
-                },
-            })
-            .collect();
-
-        let bssid = if status.wlanHostedNetworkBSSID == [0; 6] {
-            None
-        } else {
-            Some(MacAddr::new(status.wlanHostedNetworkBSSID))
-        };
-
-        let adapter_guid = if status.IPDeviceID == GUID::zeroed() {
-            None
-        } else {
-            Some(guid_to_string(&status.IPDeviceID))
-        };
-
-        let _ = channel_from_freq_khz(status.ulChannelFrequency);
-
-        Ok(HostedNetworkStatus {
-            state: state_str.to_string(),
-            adapter_guid,
-            bssid,
-            ssid,
-            max_peers,
-            active_peers: status.dwNumberOfPeers,
-            phy_type: Some(phy_type_label(status.dot11PhyType).to_string()),
-            channel_freq_khz: if status.ulChannelFrequency > 0 {
-                Some(status.ulChannelFrequency)
-            } else {
-                None
-            },
-            peers,
-        })
+        // SAFETY: `mem.as_ptr()` is non-null and `WlanHostedNetworkQueryStatus` allocates `dwNumberOfPeers` contiguous `WLAN_HOSTED_NETWORK_PEER_STATE` entries valid until `mem` drops.
+        Ok(unsafe { parse_hosted_network_status(mem.as_ptr(), ssid, max_peers) })
     }
 
     fn start_hosted_network(&self, ssid: Option<&str>, max_peers: Option<u32>) -> NetResult<HostedNetworkStatus> {
@@ -1187,5 +1263,246 @@ mod tests {
     fn test_r4_wlan_profile_read_flags_zero() {
         assert_eq!(WLAN_PROFILE_READ_FLAGS, 0);
         assert_eq!(WLAN_PROFILE_READ_FLAGS & net2rust_core::FORBIDDEN_WLAN_PROFILE_FLAG, 0);
+    }
+
+    #[test]
+    fn test_parse_wlan_lists_zero_and_multi_item_provenance() {
+        #[repr(C)]
+        struct TwoInterfaces {
+            count: u32,
+            index: u32,
+            items: [WLAN_INTERFACE_INFO; 2],
+        }
+        assert_eq!(
+            std::mem::offset_of!(TwoInterfaces, items),
+            std::mem::offset_of!(WLAN_INTERFACE_INFO_LIST, InterfaceInfo)
+        );
+        let empty_ifaces = WLAN_INTERFACE_INFO_LIST::default();
+        // SAFETY: `&raw const empty_ifaces` points to an initialized `WLAN_INTERFACE_INFO_LIST` with `dwNumberOfItems == 0`.
+        assert!(unsafe { parse_interface_list(&raw const empty_ifaces) }.is_empty());
+
+        let mut i1 = WLAN_INTERFACE_INFO {
+            InterfaceGuid: GUID::from_u128(1),
+            isState: wlan_interface_state_connected,
+            ..Default::default()
+        };
+        i1.strInterfaceDescription[0] = b'A' as u16;
+        let mut i2 = WLAN_INTERFACE_INFO {
+            InterfaceGuid: GUID::from_u128(2),
+            isState: wlan_interface_state_disconnected,
+            ..Default::default()
+        };
+        i2.strInterfaceDescription[0] = b'B' as u16;
+        let two_ifaces = TwoInterfaces {
+            count: 2,
+            index: 0,
+            items: [i1, i2],
+        };
+        // SAFETY: `&raw const two_ifaces` preserves full provenance across both `WLAN_INTERFACE_INFO` entries.
+        let parsed_ifaces = unsafe { parse_interface_list((&raw const two_ifaces).cast::<WLAN_INTERFACE_INFO_LIST>()) };
+        assert_eq!(parsed_ifaces.len(), 2);
+        assert_eq!(parsed_ifaces[0].1.description, "A");
+        assert_eq!(parsed_ifaces[1].1.description, "B");
+
+        #[repr(C)]
+        struct TwoAvail {
+            count: u32,
+            index: u32,
+            items: [WLAN_AVAILABLE_NETWORK; 2],
+        }
+        assert_eq!(
+            std::mem::offset_of!(TwoAvail, items),
+            std::mem::offset_of!(WLAN_AVAILABLE_NETWORK_LIST, Network)
+        );
+        let iface = parsed_ifaces[0].1.clone();
+        let now = Utc::now();
+        let mut n1 = WLAN_AVAILABLE_NETWORK {
+            wlanSignalQuality: 80,
+            dwFlags: WLAN_AVAILABLE_NETWORK_CONNECTED,
+            ..Default::default()
+        };
+        n1.strProfileName[0] = b'X' as u16;
+        let mut n2 = WLAN_AVAILABLE_NETWORK {
+            wlanSignalQuality: 45,
+            ..Default::default()
+        };
+        n2.strProfileName[0] = b'Y' as u16;
+        let two_avail = TwoAvail {
+            count: 2,
+            index: 0,
+            items: [n1, n2],
+        };
+        let mut avail_out = Vec::new();
+        // SAFETY: `&raw const two_avail` preserves full provenance across both `WLAN_AVAILABLE_NETWORK` entries.
+        unsafe {
+            parse_available_network_list(
+                (&raw const two_avail).cast::<WLAN_AVAILABLE_NETWORK_LIST>(),
+                &iface,
+                now,
+                &mut avail_out,
+            );
+        }
+        assert_eq!(avail_out.len(), 2);
+        assert_eq!(avail_out[0].profile_name, "X");
+        assert!(avail_out[0].connected);
+        assert_eq!(avail_out[1].profile_name, "Y");
+        assert!(!avail_out[1].connected);
+
+        #[repr(C)]
+        struct TwoProfiles {
+            count: u32,
+            index: u32,
+            items: [WLAN_PROFILE_INFO; 2],
+        }
+        assert_eq!(
+            std::mem::offset_of!(TwoProfiles, items),
+            std::mem::offset_of!(WLAN_PROFILE_INFO_LIST, ProfileInfo)
+        );
+        let mut p1 = WLAN_PROFILE_INFO {
+            dwFlags: 1,
+            ..Default::default()
+        };
+        p1.strProfileName[0] = b'P' as u16;
+        let mut p2 = WLAN_PROFILE_INFO {
+            dwFlags: 2,
+            ..Default::default()
+        };
+        p2.strProfileName[0] = b'Q' as u16;
+        let two_profiles = TwoProfiles {
+            count: 2,
+            index: 0,
+            items: [p1, p2],
+        };
+        // SAFETY: `&raw const two_profiles` preserves full provenance across both `WLAN_PROFILE_INFO` entries.
+        let parsed_profiles =
+            unsafe { parse_profile_list_entries((&raw const two_profiles).cast::<WLAN_PROFILE_INFO_LIST>()) };
+        assert_eq!(parsed_profiles, vec![("P".to_string(), 1), ("Q".to_string(), 2)]);
+    }
+
+    #[test]
+    fn test_parse_bss_list_bounds_and_ie_overflow_guards() {
+        #[repr(C)]
+        struct TwoBssList {
+            total_size: u32,
+            count: u32,
+            entries: [WLAN_BSS_ENTRY; 2],
+            ie_bytes: [u8; 6],
+        }
+        assert_eq!(
+            std::mem::offset_of!(TwoBssList, entries),
+            std::mem::offset_of!(WLAN_BSS_LIST, wlanBssEntries)
+        );
+        let iface = WlanInterfaceInfo {
+            guid: "{00000000-0000-0000-0000-000000000001}".to_string(),
+            description: "TestWiFi".to_string(),
+            state: "connected".to_string(),
+            mac_address: None,
+        };
+
+        let mut e0 = WLAN_BSS_ENTRY {
+            dot11Bssid: [0x02, 0x00, 0x00, 0x00, 0x00, 0x01],
+            ulIeOffset: (std::mem::offset_of!(TwoBssList, ie_bytes) - std::mem::offset_of!(TwoBssList, entries)) as u32,
+            ulIeSize: 6,
+            ..Default::default()
+        };
+        e0.dot11Ssid.uSSIDLength = 3;
+        e0.dot11Ssid.ucSSID[..3].copy_from_slice(b"AP0");
+
+        let mut e1 = WLAN_BSS_ENTRY {
+            dot11Bssid: [0x02, 0x00, 0x00, 0x00, 0x00, 0x02],
+            ulIeOffset: u32::MAX,
+            ulIeSize: 8,
+            ..Default::default()
+        };
+        e1.dot11Ssid.uSSIDLength = 3;
+        e1.dot11Ssid.ucSSID[..3].copy_from_slice(b"AP1");
+
+        let full_buf = TwoBssList {
+            total_size: size_of::<TwoBssList>() as u32,
+            count: 2,
+            entries: [e0, e1],
+            ie_bytes: [0x00, 0x04, b'T', b'e', b's', b't'],
+        };
+
+        let mut records = Vec::new();
+        // SAFETY: `&raw const full_buf` has size `dwTotalSize` and covers both entries plus `ie_bytes`.
+        unsafe { parse_bss_list((&raw const full_buf).cast::<WLAN_BSS_LIST>(), &iface, &mut records) };
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].ssid, "AP0");
+        assert_eq!(records[0].raw_ies, vec![0x00, 0x04, b'T', b'e', b's', b't']);
+        assert_eq!(records[1].ssid, "AP1");
+        assert!(records[1].raw_ies.is_empty());
+
+        let mut truncated = full_buf;
+        truncated.total_size = (std::mem::offset_of!(WLAN_BSS_LIST, wlanBssEntries) - 1) as u32;
+        let mut trunc_out = Vec::new();
+        // SAFETY: `parse_bss_list` reads only header fields before short-circuiting on `total_size < entries_off`.
+        unsafe { parse_bss_list((&raw const truncated).cast::<WLAN_BSS_LIST>(), &iface, &mut trunc_out) };
+        assert!(trunc_out.is_empty());
+
+        truncated.total_size =
+            (std::mem::offset_of!(WLAN_BSS_LIST, wlanBssEntries) + size_of::<WLAN_BSS_ENTRY>()) as u32;
+        let mut one_out = Vec::new();
+        // SAFETY: `total_size` allows only the first `WLAN_BSS_ENTRY` and rejects the second entry before `add(1)`.
+        unsafe { parse_bss_list((&raw const truncated).cast::<WLAN_BSS_LIST>(), &iface, &mut one_out) };
+        assert_eq!(one_out.len(), 1);
+        assert_eq!(one_out[0].ssid, "AP0");
+        assert!(one_out[0].raw_ies.is_empty());
+    }
+
+    #[test]
+    fn test_parse_hosted_network_status_zero_and_multi_peers() {
+        #[repr(C)]
+        struct TwoPeersStatus {
+            hosted_state: windows::Win32::NetworkManagement::WiFi::WLAN_HOSTED_NETWORK_STATE,
+            ip_device_id: GUID,
+            bssid: [u8; 6],
+            phy_type: DOT11_PHY_TYPE,
+            channel_freq: u32,
+            num_peers: u32,
+            peers: [WLAN_HOSTED_NETWORK_PEER_STATE; 2],
+        }
+        assert_eq!(
+            std::mem::offset_of!(TwoPeersStatus, peers),
+            std::mem::offset_of!(WLAN_HOSTED_NETWORK_STATUS, PeerList)
+        );
+
+        let empty = WLAN_HOSTED_NETWORK_STATUS::default();
+        // SAFETY: `&raw const empty` points to an initialized `WLAN_HOSTED_NETWORK_STATUS` with `dwNumberOfPeers == 0`.
+        let parsed_empty = unsafe { parse_hosted_network_status(&raw const empty, None, 0) };
+        assert_eq!(parsed_empty.active_peers, 0);
+        assert!(parsed_empty.peers.is_empty());
+
+        let status = TwoPeersStatus {
+            hosted_state: wlan_hosted_network_active,
+            ip_device_id: GUID::from_u128(0x1234),
+            bssid: [0x02, 0xaa, 0xbb, 0xcc, 0xdd, 0xee],
+            phy_type: dot11_phy_type_ht,
+            channel_freq: 2_437_000,
+            num_peers: 2,
+            peers: [
+                WLAN_HOSTED_NETWORK_PEER_STATE {
+                    PeerMacAddress: [0x02, 0x01, 0x02, 0x03, 0x04, 0x05],
+                    PeerAuthState: wlan_hosted_network_peer_state_authenticated,
+                },
+                WLAN_HOSTED_NETWORK_PEER_STATE {
+                    PeerMacAddress: [0x02, 0x06, 0x07, 0x08, 0x09, 0x0a],
+                    PeerAuthState: Default::default(),
+                },
+            ],
+        };
+        // SAFETY: `&raw const status` preserves full provenance over both `WLAN_HOSTED_NETWORK_PEER_STATE` peers.
+        let parsed = unsafe {
+            parse_hosted_network_status(
+                (&raw const status).cast::<WLAN_HOSTED_NETWORK_STATUS>(),
+                Some("SoftAP".to_string()),
+                10,
+            )
+        };
+        assert_eq!(parsed.state, "Active");
+        assert_eq!(parsed.active_peers, 2);
+        assert_eq!(parsed.peers.len(), 2);
+        assert_eq!(parsed.peers[0].auth_state, "Authenticated");
+        assert_eq!(parsed.peers[1].auth_state, "Invalid");
     }
 }

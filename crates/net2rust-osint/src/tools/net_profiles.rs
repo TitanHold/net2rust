@@ -250,8 +250,11 @@ pub fn default_offline_profiles() -> Vec<NetProfileRecord> {
 #[allow(unsafe_code)]
 pub mod win32_backend {
     use std::collections::{BTreeMap, HashMap};
+    use std::ffi::OsString;
     use std::io::ErrorKind;
     use std::marker::PhantomData;
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::PathBuf;
     use std::process::Command;
 
     use chrono::{DateTime, Utc};
@@ -272,6 +275,7 @@ pub mod win32_backend {
     use windows::Win32::System::Com::{
         CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
     };
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
     use winreg::RegKey;
     use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_BINARY};
 
@@ -282,6 +286,51 @@ pub mod win32_backend {
     };
 
     pub struct WindowsNetProfilesBackend;
+
+    fn system_directory_path() -> Option<PathBuf> {
+        let mut buf = vec![0u16; 260];
+        // SAFETY: `buf` is a writable UTF-16 slice of `buf.len()` code units passed to `GetSystemDirectoryW`.
+        let len = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+        if len == 0 {
+            return None;
+        }
+        if len >= buf.len() {
+            buf.resize(len, 0);
+            // SAFETY: `buf` was resized to the required `len` UTF-16 code units (including NUL) returned by `GetSystemDirectoryW`.
+            let len2 = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+            if len2 == 0 || len2 >= buf.len() {
+                return None;
+            }
+            return Some(PathBuf::from(OsString::from_wide(&buf[..len2])));
+        }
+        Some(PathBuf::from(OsString::from_wide(&buf[..len])))
+    }
+
+    fn resolve_netsh_path_with<F>(sys_dir: Option<PathBuf>, get_env: F) -> PathBuf
+    where
+        F: Fn(&str) -> Option<OsString>,
+    {
+        if let Some(dir) = sys_dir
+            && !dir.as_os_str().is_empty()
+        {
+            return dir.join("netsh.exe");
+        }
+        if let Some(root) = get_env("SystemRoot")
+            && !root.is_empty()
+        {
+            return PathBuf::from(root).join("System32").join("netsh.exe");
+        }
+        if let Some(windir) = get_env("WINDIR")
+            && !windir.is_empty()
+        {
+            return PathBuf::from(windir).join("System32").join("netsh.exe");
+        }
+        PathBuf::from(r"C:\Windows\System32\netsh.exe")
+    }
+
+    fn resolve_netsh_path() -> PathBuf {
+        resolve_netsh_path_with(system_directory_path(), |k| std::env::var_os(k))
+    }
 
     /// Thread-affine RAII guard for COM apartment initialization.
     struct ComApartmentGuard {
@@ -762,7 +811,8 @@ pub mod win32_backend {
             ) {
                 validate_netsh_alias(&adapter_alias)?;
                 let admin_arg = if connect { "admin=enabled" } else { "admin=disabled" };
-                let output = Command::new("netsh")
+                let netsh_path = resolve_netsh_path();
+                let output = Command::new(&netsh_path)
                     .args([
                         "interface",
                         "set",
@@ -801,6 +851,39 @@ pub mod win32_backend {
             Err(NetError::Internal(format!(
                 "SetIfEntry({if_index}) failed with Win32 error {set_rc}"
             )))
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn test_resolve_netsh_path_precedence_and_fallbacks() {
+            assert_eq!(
+                resolve_netsh_path_with(Some(PathBuf::from(r"C:\Custom\System32")), |_| {
+                    Some(OsString::from(r"D:\Ignored"))
+                }),
+                PathBuf::from(r"C:\Custom\System32\netsh.exe")
+            );
+            assert_eq!(
+                resolve_netsh_path_with(Some(PathBuf::new()), |k| {
+                    (k == "SystemRoot").then(|| OsString::from(r"D:\WinRoot"))
+                }),
+                PathBuf::from(r"D:\WinRoot\System32\netsh.exe")
+            );
+            assert_eq!(
+                resolve_netsh_path_with(None, |k| { (k == "WINDIR").then(|| OsString::from(r"E:\WinDir")) }),
+                PathBuf::from(r"E:\WinDir\System32\netsh.exe")
+            );
+            assert_eq!(
+                resolve_netsh_path_with(None, |_| None),
+                PathBuf::from(r"C:\Windows\System32\netsh.exe")
+            );
+
+            let live_path = resolve_netsh_path();
+            assert!(live_path.is_absolute());
+            assert!(live_path.ends_with("netsh.exe"));
         }
     }
 }

@@ -32,7 +32,7 @@ fn test_r4_iter26_remediation_all_defects() {
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "{label} leaked {secret} in {fmt:?}: {out}");
                 assert!(
-                    out.contains("[REDACTED]"),
+                    contains_redacted_marker(&out, fmt),
                     "{label} missing [REDACTED] in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -51,7 +51,7 @@ fn test_r4_iter26_remediation_all_defects() {
                     .unwrap_or_else(|e| panic!("{label} clean render_report({fmt:?}) failed: {e}"));
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(
-                    !out.contains("[REDACTED]"),
+                    !contains_any_redacted_marker(&out, fmt),
                     "{label} over-redacted {clean} in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -343,7 +343,7 @@ fn test_r4_iter26_remediation_all_defects() {
                 .unwrap_or_else(|e| panic!("Iter26 DF3 2-col render_report({fmt:?}) failed: {e}"));
             let out = String::from_utf8_lossy(&rendered);
             assert!(
-                !out.contains("[REDACTED]"),
+                !contains_any_redacted_marker(&out, fmt),
                 "Iter26 DF3 2-col over-redacted in {fmt:?}: {out}"
             );
             assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -387,7 +387,7 @@ fn test_r4_iter26_remediation_all_defects() {
                     .unwrap_or_else(|e| panic!("Iter26 DF4 render_report({fmt:?}) crashed on {cell}: {e}"));
                 if expect_no_redaction {
                     assert!(
-                        !String::from_utf8_lossy(&rendered).contains("[REDACTED]"),
+                        !contains_any_redacted_marker(&String::from_utf8_lossy(&rendered), fmt),
                         "Iter26 DF4 over-redacted {cell} in {fmt:?}"
                     );
                 }
@@ -563,7 +563,7 @@ fn test_r4_iter27_remediation_all_defects() {
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "{label} leaked {secret} in {fmt:?}: {out}");
                 assert!(
-                    out.contains("[REDACTED]"),
+                    contains_redacted_marker(&out, fmt),
                     "{label} missing [REDACTED] in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -582,7 +582,7 @@ fn test_r4_iter27_remediation_all_defects() {
                     .unwrap_or_else(|e| panic!("{label} clean render_report({fmt:?}) failed: {e}"));
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(
-                    !out.contains("[REDACTED]"),
+                    !contains_any_redacted_marker(&out, fmt),
                     "{label} over-redacted {clean} in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -843,7 +843,7 @@ fn test_r4_iter27_remediation_all_defects() {
             let rendered = render_report(&two_col, fmt, &ReportOptions::default()).unwrap();
             let out = String::from_utf8_lossy(&rendered);
             assert!(
-                !out.contains("[REDACTED]"),
+                !contains_any_redacted_marker(&out, fmt),
                 "Iter27 F3 2-col over-redacted in {fmt:?}: {out}"
             );
             assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -1030,7 +1030,7 @@ fn test_r4_iter27_remediation_all_defects() {
             let tf = std::time::Instant::now();
             let rendered = render_report(&km_data, fmt, &ReportOptions::default()).unwrap();
             let out = String::from_utf8_lossy(&rendered);
-            assert!(out.contains("[REDACTED]"));
+            assert!(contains_redacted_marker(&out, fmt));
             assert_r4_clean_for_format(&rendered, fmt).unwrap();
             assert!(
                 tf.elapsed() < std::time::Duration::from_millis(3000),
@@ -1069,7 +1069,7 @@ fn test_r4_iter28_remediation_all_defects() {
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "{label} leaked {secret} in {fmt:?}: {out}");
                 assert!(
-                    out.contains("[REDACTED]"),
+                    contains_redacted_marker(&out, fmt),
                     "{label} missing [REDACTED] in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -1088,7 +1088,7 @@ fn test_r4_iter28_remediation_all_defects() {
                     .unwrap_or_else(|e| panic!("{label} clean render_report({fmt:?}) failed: {e}"));
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(
-                    !out.contains("[REDACTED]"),
+                    !contains_any_redacted_marker(&out, fmt),
                     "{label} over-redacted {clean} in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt)
@@ -1165,7 +1165,7 @@ fn test_r4_iter28_remediation_all_defects() {
                 let rendered = render_report(&data, fmt, &ReportOptions::default()).unwrap();
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "Iter28 E1 leaked {secret} in {fmt:?}: {out}");
-                assert!(out.contains("[REDACTED]"));
+                assert!(contains_redacted_marker(&out, fmt));
                 if matches!(
                     fmt,
                     ExportFormat::Csv
@@ -1174,8 +1174,13 @@ fn test_r4_iter28_remediation_all_defects() {
                         | ExportFormat::Jsonl
                         | ExportFormat::Markdown
                 ) {
+                    let marker_found = if cell2_marker == "[REDACTED]" {
+                        contains_redacted_marker(&out, fmt)
+                    } else {
+                        out.contains(cell2_marker)
+                    };
                     assert!(
-                        out.contains(cell2_marker),
+                        marker_found,
                         "Iter28 E1 over-redacted cell 2 ({cell2_marker}) for {secret} in {fmt:?}: {out}"
                     );
                 }
@@ -1237,7 +1242,7 @@ fn test_r4_iter28_remediation_all_defects() {
         for fmt in ALL_SEVEN_FORMATS {
             let rendered = render_report(&three_col, fmt, &ReportOptions::default()).unwrap();
             let out = String::from_utf8_lossy(&rendered);
-            assert!(!out.contains("[REDACTED]"));
+            assert!(!contains_any_redacted_marker(&out, fmt));
             assert_r4_clean_for_format(&rendered, fmt).unwrap();
             assert_r4_clean_bytes(&rendered).unwrap();
         }
@@ -1280,7 +1285,7 @@ fn test_r4_iter28_remediation_all_defects() {
                 if let Some(sec) = secret_opt {
                     assert!(!out.contains(sec), "{name} leaked {sec} in {fmt:?}");
                 }
-                assert!(out.contains("[REDACTED]"));
+                assert!(contains_redacted_marker(&out, fmt));
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
                 assert!(
                     tf.elapsed() < std::time::Duration::from_millis(3000),
@@ -1344,7 +1349,7 @@ fn test_r4_iter28_remediation_all_defects() {
         for fmt in ALL_SEVEN_FORMATS {
             let rendered = render_report(&detail_table, fmt, &detail_opts).unwrap();
             let out = String::from_utf8_lossy(&rendered);
-            assert!(!out.contains("[REDACTED]"));
+            assert!(!contains_any_redacted_marker(&out, fmt));
             assert_r4_clean_for_format(&rendered, fmt).unwrap();
             if fmt != ExportFormat::Tsv {
                 assert_r4_clean_bytes(&rendered).unwrap();
@@ -1462,7 +1467,7 @@ fn test_r4_iter28_remediation_all_defects() {
             ExportFormat::Markdown,
         ] {
             let rendered = render_report(&ch3_data, fmt, &ReportOptions::default()).unwrap();
-            assert!(!String::from_utf8_lossy(&rendered).contains("[REDACTED]"));
+            assert!(!contains_any_redacted_marker(&String::from_utf8_lossy(&rendered), fmt));
             assert_r4_clean_for_format(&rendered, fmt).unwrap();
         }
         let ch3_multi_elapsed = t_multi.elapsed();

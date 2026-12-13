@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "net2rust": {
-      "command": "net2rust-mcp",
-      "args": [],
+      "command": "net2rust",
+      "args": ["mcp"],
       "env": {
         "RUST_LOG": "warn"
       }
