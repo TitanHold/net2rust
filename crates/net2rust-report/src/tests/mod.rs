@@ -97,6 +97,22 @@ pub(super) fn single_cell_table(cell: &str) -> TableData {
     }
 }
 
+pub(super) fn contains_redacted_marker(out: &str, fmt: ExportFormat) -> bool {
+    if fmt == ExportFormat::Markdown {
+        out.contains(r"\[REDACTED\]")
+    } else {
+        out.contains("[REDACTED]")
+    }
+}
+
+pub(super) fn contains_any_redacted_marker(out: &str, fmt: ExportFormat) -> bool {
+    if fmt == ExportFormat::Markdown {
+        out.contains("[REDACTED]") || out.contains(r"\[REDACTED\]")
+    } else {
+        out.contains("[REDACTED]")
+    }
+}
+
 mod core_formats;
 mod escaping_and_quotes;
 mod remediation_early;

@@ -36,3 +36,6 @@ windows = { workspace = true, features = [
     "Win32_System_Registry",
     "Win32_Security",
 ] }
+
+[lints]
+workspace = true

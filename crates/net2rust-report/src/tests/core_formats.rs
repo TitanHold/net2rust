@@ -511,7 +511,7 @@ fn test_r4_markdown_br_newline_inside_keymaterial_tag() {
     let md_redacted = render_report(&leak_data, ExportFormat::Markdown, &ReportOptions::default()).unwrap();
     let md_str = String::from_utf8(md_redacted).unwrap();
     assert!(!md_str.contains("MdNewlineSecret123"));
-    assert!(md_str.contains("[REDACTED]"));
+    assert!(contains_redacted_marker(&md_str, ExportFormat::Markdown));
 
     // Self-closing and redacted forms with `<br>` inside opening/closing tags must pass cleanly.
     assert_r4_clean_bytes(b"| <WLANProfile><keyMaterial<br>/>sibling</WLANProfile> |").unwrap();
@@ -1068,7 +1068,10 @@ fn test_r4_double_json_bare_quote_termination_and_render() {
             .unwrap_or_else(|e| panic!("render_report({fmt:?}) failed on bare-quote broken JSON: {e}"));
         let out = String::from_utf8_lossy(&rendered);
         assert!(!out.contains("Secret"), "leaked Secret in {fmt:?}: {out}");
-        assert!(out.contains("[REDACTED]"), "missing [REDACTED] in {fmt:?}: {out}");
+        assert!(
+            contains_redacted_marker(&out, fmt),
+            "missing [REDACTED] in {fmt:?}: {out}"
+        );
     }
 }
 
@@ -1163,7 +1166,10 @@ fn test_r4_json_u0022_u0027_attr_quotes_and_escaped_slash() {
                 .unwrap_or_else(|e| panic!("render_report({fmt:?}) failed for {raw_payload}: {e}"));
             let out = String::from_utf8_lossy(&rendered);
             assert!(!out.contains("BrokenU0022Secret"), "leaked secret in {fmt:?}: {out}");
-            assert!(out.contains("[REDACTED]"), "missing [REDACTED] in {fmt:?}: {out}");
+            assert!(
+                contains_redacted_marker(&out, fmt),
+                "missing [REDACTED] in {fmt:?}: {out}"
+            );
         }
     }
 }
@@ -1308,7 +1314,38 @@ fn test_r4_quote_mode_boundaries_newlines_tabs_pipes_and_single_bare_quote() {
                 .unwrap_or_else(|e| panic!("render_report({fmt:?}) failed for {secret}: {e}"));
             let out = String::from_utf8_lossy(&rendered);
             assert!(!out.contains(secret), "leaked {secret} in {fmt:?}: {out}");
-            assert!(out.contains("[REDACTED]"), "missing [REDACTED] in {fmt:?}: {out}");
+            assert!(
+                contains_redacted_marker(&out, fmt),
+                "missing [REDACTED] in {fmt:?}: {out}"
+            );
         }
     }
+}
+
+#[test]
+fn test_r4_strict_escaped_markdown_cell_verification() {
+    // (a) Valid strict-escaped Markdown cells pass format-specific and general byte verification.
+    for valid_md in [
+        b"| Payload |\n| :--- |\n| &lt;keyMaterial&gt;\\[REDACTED\\]&lt;/keyMaterial&gt; |\n".as_slice(),
+        b"| Payload |\n| :--- |\n| &amp;lt;keyMaterial&amp;gt;\\[REDACTED\\]&amp;lt;/keyMaterial&amp;gt; |\n"
+            .as_slice(),
+    ] {
+        assert_r4_clean_for_format(valid_md, ExportFormat::Markdown).unwrap();
+        assert_r4_clean_bytes(valid_md).unwrap();
+    }
+
+    // (b) Unredacted strict-escaped Markdown cells fail closed.
+    for leak_md in [
+        b"| Payload |\n| :--- |\n| &lt;keyMaterial&gt;SECRET&lt;/keyMaterial&gt; |\n".as_slice(),
+        b"| Payload |\n| :--- |\n| &amp;lt;keyMaterial&amp;gt;SECRET&amp;lt;/keyMaterial&amp;gt; |\n".as_slice(),
+        b"| Payload |\n| :--- |\n| &lt;keyMaterial<br>&gt;SECRET&lt;/keyMaterial&gt; |\n".as_slice(),
+    ] {
+        assert!(assert_r4_clean_for_format(leak_md, ExportFormat::Markdown).is_err());
+        assert!(assert_r4_clean_bytes(leak_md).is_err());
+    }
+
+    // (c) Malformed mixed escaping fails closed.
+    let mixed_md = b"| Payload |\n| :--- |\n| <keyMaterial>\\[REDACTED\\]</keyMaterial> |\n";
+    assert!(assert_r4_clean_for_format(mixed_md, ExportFormat::Markdown).is_err());
+    assert!(assert_r4_clean_bytes(mixed_md).is_err());
 }

@@ -30,7 +30,7 @@ fn test_r4_iter20_remediation_all_defects() {
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "{label} leaked {secret} in {fmt:?}: {out}");
                 assert!(
-                    out.contains("[REDACTED]"),
+                    contains_redacted_marker(&out, fmt),
                     "{label} missing [REDACTED] in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -49,7 +49,7 @@ fn test_r4_iter20_remediation_all_defects() {
                     .unwrap_or_else(|e| panic!("{label} clean render_report({fmt:?}) failed: {e}"));
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(
-                    !out.contains("[REDACTED]"),
+                    !contains_any_redacted_marker(&out, fmt),
                     "{label} over-redacted {clean} in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -249,7 +249,7 @@ fn test_r4_iter21_remediation_all_defects() {
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "{label} leaked {secret} in {fmt:?}: {out}");
                 assert!(
-                    out.contains("[REDACTED]"),
+                    contains_redacted_marker(&out, fmt),
                     "{label} missing [REDACTED] in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -268,7 +268,7 @@ fn test_r4_iter21_remediation_all_defects() {
                     .unwrap_or_else(|e| panic!("{label} clean render_report({fmt:?}) failed: {e}"));
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(
-                    !out.contains("[REDACTED]"),
+                    !contains_any_redacted_marker(&out, fmt),
                     "{label} over-redacted {clean} in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -326,7 +326,7 @@ fn test_r4_iter21_remediation_all_defects() {
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "leaked {secret} in {fmt:?}: {out}");
                 assert!(
-                    out.contains("[REDACTED]"),
+                    contains_redacted_marker(&out, fmt),
                     "missing [REDACTED] for {secret} in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -433,7 +433,7 @@ fn test_r4_iter22_remediation_all_defects() {
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "{label} leaked {secret} in {fmt:?}: {out}");
                 assert!(
-                    out.contains("[REDACTED]"),
+                    contains_redacted_marker(&out, fmt),
                     "{label} missing [REDACTED] in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -452,7 +452,7 @@ fn test_r4_iter22_remediation_all_defects() {
                     .unwrap_or_else(|e| panic!("{label} clean render_report({fmt:?}) failed: {e}"));
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(
-                    !out.contains("[REDACTED]"),
+                    !contains_any_redacted_marker(&out, fmt),
                     "{label} over-redacted {clean} in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -504,7 +504,7 @@ fn test_r4_iter22_remediation_all_defects() {
             let out = String::from_utf8_lossy(&rendered);
             assert!(!out.contains(detail_secret), "leaked {detail_secret} in {fmt:?}: {out}");
             assert!(
-                out.contains("[REDACTED]"),
+                contains_redacted_marker(&out, fmt),
                 "missing [REDACTED] for {detail_secret} in {fmt:?}: {out}"
             );
             assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -640,7 +640,7 @@ fn test_r4_iter23_remediation_all_defects() {
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "{label} leaked {secret} in {fmt:?}: {out}");
                 assert!(
-                    out.contains("[REDACTED]"),
+                    contains_redacted_marker(&out, fmt),
                     "{label} missing [REDACTED] in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -659,7 +659,7 @@ fn test_r4_iter23_remediation_all_defects() {
                     .unwrap_or_else(|e| panic!("{label} clean render_report({fmt:?}) failed: {e}"));
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(
-                    !out.contains("[REDACTED]"),
+                    !contains_any_redacted_marker(&out, fmt),
                     "{label} over-redacted {clean} in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -820,7 +820,7 @@ fn test_r4_iter23_remediation_all_defects() {
             let out = String::from_utf8_lossy(&rendered);
             assert!(!out.contains(detail_secret), "leaked {detail_secret} in {fmt:?}: {out}");
             assert!(
-                out.contains("[REDACTED]"),
+                contains_redacted_marker(&out, fmt),
                 "missing [REDACTED] for {detail_secret} in {fmt:?}: {out}"
             );
             assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -857,7 +857,7 @@ fn test_r4_iter24_remediation_all_defects() {
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "{label} leaked {secret} in {fmt:?}: {out}");
                 assert!(
-                    out.contains("[REDACTED]"),
+                    contains_redacted_marker(&out, fmt),
                     "{label} missing [REDACTED] in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -876,7 +876,7 @@ fn test_r4_iter24_remediation_all_defects() {
                     .unwrap_or_else(|e| panic!("{label} clean render_report({fmt:?}) failed: {e}"));
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(
-                    !out.contains("[REDACTED]"),
+                    !contains_any_redacted_marker(&out, fmt),
                     "{label} over-redacted {clean} in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -1079,7 +1079,7 @@ fn test_r4_iter25_remediation_all_defects() {
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(!out.contains(secret), "{label} leaked {secret} in {fmt:?}: {out}");
                 assert!(
-                    out.contains("[REDACTED]"),
+                    contains_redacted_marker(&out, fmt),
                     "{label} missing [REDACTED] in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();
@@ -1098,7 +1098,7 @@ fn test_r4_iter25_remediation_all_defects() {
                     .unwrap_or_else(|e| panic!("{label} clean render_report({fmt:?}) failed: {e}"));
                 let out = String::from_utf8_lossy(&rendered);
                 assert!(
-                    !out.contains("[REDACTED]"),
+                    !contains_any_redacted_marker(&out, fmt),
                     "{label} over-redacted {clean} in {fmt:?}: {out}"
                 );
                 assert_r4_clean_for_format(&rendered, fmt).unwrap();

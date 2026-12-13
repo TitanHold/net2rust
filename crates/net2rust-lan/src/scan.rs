@@ -133,7 +133,7 @@ mod win32_arp {
     use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_NO_DATA, ERROR_SUCCESS, NO_ERROR};
     use windows::Win32::NetworkManagement::IpHelper::{
         FreeMibTable, GAA_FLAG_INCLUDE_PREFIX, GetAdaptersAddresses, GetIpNetTable2, IF_TYPE_SOFTWARE_LOOPBACK,
-        IP_ADAPTER_ADDRESSES_LH, MIB_IPNET_TABLE2, SendARP,
+        IP_ADAPTER_ADDRESSES_LH, MIB_IPNET_ROW2, MIB_IPNET_TABLE2, SendARP,
     };
     use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
     use windows::Win32::Networking::WinSock::{
@@ -154,28 +154,23 @@ mod win32_arp {
         }
     }
 
-    pub fn read_arp_table() -> NetResult<Vec<ArpEntry>> {
-        let mut table_ptr: *mut MIB_IPNET_TABLE2 = ptr::null_mut();
-        // SAFETY: `table_ptr` receives a Win32-allocated `MIB_IPNET_TABLE2`.
-        let err = unsafe { GetIpNetTable2(AF_INET, &mut table_ptr) };
-        if err != NO_ERROR {
-            return Err(NetError::NetworkError(format!(
-                "GetIpNetTable2 failed with Win32 error {}",
-                err.0
-            )));
-        }
-        let _guard = MibNetTableGuard(table_ptr);
+    /// # Safety
+    /// `table_ptr` must be null or point to an aligned `MIB_IPNET_TABLE2` buffer holding
+    /// `NumEntries` contiguous initialized `MIB_IPNET_ROW2` entries.
+    pub(super) unsafe fn parse_ipnet_table(table_ptr: *const MIB_IPNET_TABLE2) -> Vec<ArpEntry> {
         if table_ptr.is_null() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
 
-        // SAFETY: `table_ptr` is non-null and owns `NumEntries` contiguous `MIB_IPNET_ROW2` elements.
-        let (num_entries, rows) = unsafe {
-            let count = (*table_ptr).NumEntries as usize;
-            let first = ptr::addr_of!((*table_ptr).Table[0]);
-            (count, std::slice::from_raw_parts(first, count))
-        };
-        let _ = num_entries;
+        // SAFETY: `table_ptr` is non-null and points to a readable `MIB_IPNET_TABLE2` header.
+        let count = unsafe { ptr::addr_of!((*table_ptr).NumEntries).read() } as usize;
+        if count == 0 {
+            return Vec::new();
+        }
+        // SAFETY: `addr_of!((*table_ptr).Table)` projects the trailing flexible array without narrowing provenance to `[MIB_IPNET_ROW2; 1]`.
+        let rows_ptr = unsafe { ptr::addr_of!((*table_ptr).Table) }.cast::<MIB_IPNET_ROW2>();
+        // SAFETY: Caller guarantees `NumEntries` contiguous initialized `MIB_IPNET_ROW2` rows starting at `rows_ptr`.
+        let rows = unsafe { std::slice::from_raw_parts(rows_ptr, count) };
 
         let mut out = Vec::new();
         for row in rows {
@@ -212,7 +207,22 @@ mod win32_arp {
                 state: state.to_string(),
             });
         }
-        Ok(out)
+        out
+    }
+
+    pub fn read_arp_table() -> NetResult<Vec<ArpEntry>> {
+        let mut table_ptr: *mut MIB_IPNET_TABLE2 = ptr::null_mut();
+        // SAFETY: `table_ptr` receives a Win32-allocated `MIB_IPNET_TABLE2`.
+        let err = unsafe { GetIpNetTable2(AF_INET, &mut table_ptr) };
+        if err != NO_ERROR {
+            return Err(NetError::NetworkError(format!(
+                "GetIpNetTable2 failed with Win32 error {}",
+                err.0
+            )));
+        }
+        let _guard = MibNetTableGuard(table_ptr);
+        // SAFETY: `table_ptr` was allocated by `GetIpNetTable2` and remains valid until `_guard` drops.
+        Ok(unsafe { parse_ipnet_table(table_ptr) })
     }
 
     pub fn send_arp_probe(target: Ipv4Addr) -> NetResult<Option<MacAddr>> {
@@ -339,6 +349,67 @@ mod win32_arp {
             cur = adapter.Next;
         }
         Ok(out)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::Win32::Networking::WinSock::{IN_ADDR, IN_ADDR_0, SOCKADDR_INET};
+
+        #[repr(C)]
+        struct TwoIpNetTable {
+            num_entries: u32,
+            table: [MIB_IPNET_ROW2; 2],
+        }
+
+        fn make_row(ip: Ipv4Addr, mac: [u8; 6], iface_idx: u32) -> MIB_IPNET_ROW2 {
+            let mut row = MIB_IPNET_ROW2::default();
+            row.Address = SOCKADDR_INET {
+                Ipv4: SOCKADDR_IN {
+                    sin_family: AF_INET,
+                    sin_addr: IN_ADDR {
+                        S_un: IN_ADDR_0 {
+                            S_addr: ipv4_to_win32_u32(ip),
+                        },
+                    },
+                    ..Default::default()
+                },
+            };
+            row.InterfaceIndex = iface_idx;
+            row.PhysicalAddress[..6].copy_from_slice(&mac);
+            row.PhysicalAddressLength = 6;
+            row.State = NlnsReachable;
+            row
+        }
+
+        #[test]
+        fn test_parse_ipnet_table_null_zero_and_multi_entries() {
+            // SAFETY: Null pointer is explicitly handled by `parse_ipnet_table`.
+            assert!(unsafe { parse_ipnet_table(ptr::null()) }.is_empty());
+
+            let empty = MIB_IPNET_TABLE2::default();
+            // SAFETY: `&raw const empty` points to an initialized `MIB_IPNET_TABLE2` with `NumEntries == 0`.
+            assert!(unsafe { parse_ipnet_table(&raw const empty) }.is_empty());
+
+            assert_eq!(
+                std::mem::offset_of!(TwoIpNetTable, table),
+                std::mem::offset_of!(MIB_IPNET_TABLE2, Table)
+            );
+            let two = TwoIpNetTable {
+                num_entries: 2,
+                table: [
+                    make_row(Ipv4Addr::new(192, 168, 1, 1), [0x02, 0x11, 0x22, 0x33, 0x44, 0x55], 3),
+                    make_row(Ipv4Addr::new(192, 168, 1, 2), [0x02, 0x66, 0x77, 0x88, 0x99, 0xaa], 4),
+                ],
+            };
+            // SAFETY: `&raw const two` retains provenance over both `MIB_IPNET_ROW2` elements in `two.table`.
+            let parsed = unsafe { parse_ipnet_table((&raw const two).cast::<MIB_IPNET_TABLE2>()) };
+            assert_eq!(parsed.len(), 2);
+            assert_eq!(parsed[0].ip, Ipv4Addr::new(192, 168, 1, 1));
+            assert_eq!(parsed[0].interface_index, 3);
+            assert_eq!(parsed[1].ip, Ipv4Addr::new(192, 168, 1, 2));
+            assert_eq!(parsed[1].interface_index, 4);
+        }
     }
 }
 
