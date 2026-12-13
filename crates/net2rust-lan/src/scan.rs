@@ -363,22 +363,24 @@ mod win32_arp {
         }
 
         fn make_row(ip: Ipv4Addr, mac: [u8; 6], iface_idx: u32) -> MIB_IPNET_ROW2 {
-            let mut row = MIB_IPNET_ROW2::default();
-            row.Address = SOCKADDR_INET {
-                Ipv4: SOCKADDR_IN {
-                    sin_family: AF_INET,
-                    sin_addr: IN_ADDR {
-                        S_un: IN_ADDR_0 {
-                            S_addr: ipv4_to_win32_u32(ip),
+            let mut row = MIB_IPNET_ROW2 {
+                Address: SOCKADDR_INET {
+                    Ipv4: SOCKADDR_IN {
+                        sin_family: AF_INET,
+                        sin_addr: IN_ADDR {
+                            S_un: IN_ADDR_0 {
+                                S_addr: ipv4_to_win32_u32(ip),
+                            },
                         },
+                        ..Default::default()
                     },
-                    ..Default::default()
                 },
+                InterfaceIndex: iface_idx,
+                PhysicalAddressLength: 6,
+                State: NlnsReachable,
+                ..Default::default()
             };
-            row.InterfaceIndex = iface_idx;
             row.PhysicalAddress[..6].copy_from_slice(&mac);
-            row.PhysicalAddressLength = 6;
-            row.State = NlnsReachable;
             row
         }
 

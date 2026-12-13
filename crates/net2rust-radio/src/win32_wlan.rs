@@ -1281,14 +1281,18 @@ mod tests {
         // SAFETY: `&raw const empty_ifaces` points to an initialized `WLAN_INTERFACE_INFO_LIST` with `dwNumberOfItems == 0`.
         assert!(unsafe { parse_interface_list(&raw const empty_ifaces) }.is_empty());
 
-        let mut i1 = WLAN_INTERFACE_INFO::default();
-        i1.InterfaceGuid = GUID::from_u128(1);
+        let mut i1 = WLAN_INTERFACE_INFO {
+            InterfaceGuid: GUID::from_u128(1),
+            isState: wlan_interface_state_connected,
+            ..Default::default()
+        };
         i1.strInterfaceDescription[0] = b'A' as u16;
-        i1.isState = wlan_interface_state_connected;
-        let mut i2 = WLAN_INTERFACE_INFO::default();
-        i2.InterfaceGuid = GUID::from_u128(2);
+        let mut i2 = WLAN_INTERFACE_INFO {
+            InterfaceGuid: GUID::from_u128(2),
+            isState: wlan_interface_state_disconnected,
+            ..Default::default()
+        };
         i2.strInterfaceDescription[0] = b'B' as u16;
-        i2.isState = wlan_interface_state_disconnected;
         let two_ifaces = TwoInterfaces {
             count: 2,
             index: 0,
@@ -1312,13 +1316,17 @@ mod tests {
         );
         let iface = parsed_ifaces[0].1.clone();
         let now = Utc::now();
-        let mut n1 = WLAN_AVAILABLE_NETWORK::default();
+        let mut n1 = WLAN_AVAILABLE_NETWORK {
+            wlanSignalQuality: 80,
+            dwFlags: WLAN_AVAILABLE_NETWORK_CONNECTED,
+            ..Default::default()
+        };
         n1.strProfileName[0] = b'X' as u16;
-        n1.wlanSignalQuality = 80;
-        n1.dwFlags = WLAN_AVAILABLE_NETWORK_CONNECTED;
-        let mut n2 = WLAN_AVAILABLE_NETWORK::default();
+        let mut n2 = WLAN_AVAILABLE_NETWORK {
+            wlanSignalQuality: 45,
+            ..Default::default()
+        };
         n2.strProfileName[0] = b'Y' as u16;
-        n2.wlanSignalQuality = 45;
         let two_avail = TwoAvail {
             count: 2,
             index: 0,
@@ -1350,12 +1358,16 @@ mod tests {
             std::mem::offset_of!(TwoProfiles, items),
             std::mem::offset_of!(WLAN_PROFILE_INFO_LIST, ProfileInfo)
         );
-        let mut p1 = WLAN_PROFILE_INFO::default();
+        let mut p1 = WLAN_PROFILE_INFO {
+            dwFlags: 1,
+            ..Default::default()
+        };
         p1.strProfileName[0] = b'P' as u16;
-        p1.dwFlags = 1;
-        let mut p2 = WLAN_PROFILE_INFO::default();
+        let mut p2 = WLAN_PROFILE_INFO {
+            dwFlags: 2,
+            ..Default::default()
+        };
         p2.strProfileName[0] = b'Q' as u16;
-        p2.dwFlags = 2;
         let two_profiles = TwoProfiles {
             count: 2,
             index: 0,
@@ -1387,19 +1399,23 @@ mod tests {
             mac_address: None,
         };
 
-        let mut e0 = WLAN_BSS_ENTRY::default();
+        let mut e0 = WLAN_BSS_ENTRY {
+            dot11Bssid: [0x02, 0x00, 0x00, 0x00, 0x00, 0x01],
+            ulIeOffset: (std::mem::offset_of!(TwoBssList, ie_bytes) - std::mem::offset_of!(TwoBssList, entries)) as u32,
+            ulIeSize: 6,
+            ..Default::default()
+        };
         e0.dot11Ssid.uSSIDLength = 3;
         e0.dot11Ssid.ucSSID[..3].copy_from_slice(b"AP0");
-        e0.dot11Bssid = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
-        e0.ulIeOffset = (std::mem::offset_of!(TwoBssList, ie_bytes) - std::mem::offset_of!(TwoBssList, entries)) as u32;
-        e0.ulIeSize = 6;
 
-        let mut e1 = WLAN_BSS_ENTRY::default();
+        let mut e1 = WLAN_BSS_ENTRY {
+            dot11Bssid: [0x02, 0x00, 0x00, 0x00, 0x00, 0x02],
+            ulIeOffset: u32::MAX,
+            ulIeSize: 8,
+            ..Default::default()
+        };
         e1.dot11Ssid.uSSIDLength = 3;
         e1.dot11Ssid.ucSSID[..3].copy_from_slice(b"AP1");
-        e1.dot11Bssid = [0x02, 0x00, 0x00, 0x00, 0x00, 0x02];
-        e1.ulIeOffset = u32::MAX;
-        e1.ulIeSize = 8;
 
         let full_buf = TwoBssList {
             total_size: size_of::<TwoBssList>() as u32,
