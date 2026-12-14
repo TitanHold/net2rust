@@ -435,7 +435,7 @@ fn test_set_dns_rollback_roundtrip_static_dhcp_and_ipv6() {
 
     let mut reg = McpServerRegistry::new(PolicyMode::AllowMutating);
     reg.register_table(provider.clone() as Arc<dyn TableProvider>);
-    reg.register_action(action);
+    reg.register_action(Arc::clone(&action) as Arc<dyn ActionCommand>);
 
     // 1. Static IPv4 ("Ethernet"): [1.1.1.1, 1.0.0.1] -> [9.9.9.9] -> rollback(dry_run) -> rollback(live)
     let apply_static = rpc_call(
@@ -485,12 +485,19 @@ fn test_set_dns_rollback_roundtrip_static_dhcp_and_ipv6() {
         CellValue::Text("1.1.1.1, 1.0.0.1".into())
     );
 
-    // Second live rollback is idempotent no-op
-    let rb_noop = rpc_call(
-        &reg,
-        "guap/rollback",
-        json!({ "snapshot": snap_static, "dry_run": false, "confirm_destructive": true }),
-    );
+    // Second live rollback over MCP is blocked by single-use replay protection (-32003);
+    // direct ActionCommand::rollback remains an idempotent no-op.
+    let rb_replay = reg
+        .handle_jsonrpc_request(&json!({
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "guap/rollback",
+            "params": { "snapshot": snap_static, "dry_run": false, "confirm_destructive": true }
+        }))
+        .unwrap();
+    assert_eq!(rb_replay["error"]["code"], json!(-32003));
+    let parsed_snap: guap_mcp::RollbackSnapshot = serde_json::from_value(snap_static).unwrap();
+    let rb_noop = action.rollback(&parsed_snap, false).unwrap();
     assert_eq!(rb_noop["applied"], json!(false));
     assert_eq!(rb_noop["already_at_target"], json!(true));
 
@@ -561,6 +568,19 @@ fn test_set_dns_rollback_roundtrip_static_dhcp_and_ipv6() {
         "unavailable",
         true,
     );
+    // Unissued synthetic snapshot is rejected by server-side snapshot auth (-32003)
+    let unissued_resp = reg
+        .handle_jsonrpc_request(&json!({
+            "jsonrpc": "2.0",
+            "id": 98,
+            "method": "guap/rollback",
+            "params": { "snapshot": unavail_snap, "dry_run": false, "confirm_destructive": true }
+        }))
+        .unwrap();
+    assert_eq!(unissued_resp["error"]["code"], json!(JsonRpcError::POLICY_DENIED));
+
+    // Once registered as server-issued, previous_state_available=false is still rejected with -32602
+    reg.register_issued_snapshot(unavail_snap.clone());
     let err_resp = reg
         .handle_jsonrpc_request(&json!({
             "jsonrpc": "2.0",

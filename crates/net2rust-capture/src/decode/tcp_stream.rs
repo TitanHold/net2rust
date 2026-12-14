@@ -10,6 +10,10 @@ use crate::decode::l2_l4::{L4Header, decode_packet};
 
 pub const MAX_STREAMS: usize = 4096;
 pub const MAX_STREAM_BYTES: usize = 4 * 1024 * 1024;
+/// Global byte budget across all streams (both buffered input and finalized output).
+pub const MAX_TOTAL_REASSEMBLED_BYTES: usize = 64 * 1024 * 1024;
+/// Global budget for synthetic zero-filled sequence gaps across all streams to prevent OOM amplification.
+pub const MAX_TOTAL_GAP_FILL_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct StreamKey {
@@ -75,6 +79,7 @@ impl ReassembledStream {
 pub struct TcpStreamReassembler {
     streams: HashMap<StreamKey, StreamState>,
     order: Vec<StreamKey>,
+    total_buffered_bytes: usize,
 }
 
 impl Default for TcpStreamReassembler {
@@ -88,6 +93,7 @@ impl TcpStreamReassembler {
         Self {
             streams: HashMap::new(),
             order: Vec::new(),
+            total_buffered_bytes: 0,
         }
     }
 
@@ -172,12 +178,15 @@ impl TcpStreamReassembler {
             state.base_seq = Some(seq);
         }
 
-        let remaining_cap = MAX_STREAM_BYTES.saturating_sub(state.total_buffered);
+        let stream_remaining = MAX_STREAM_BYTES.saturating_sub(state.total_buffered);
+        let global_remaining = MAX_TOTAL_REASSEMBLED_BYTES.saturating_sub(self.total_buffered_bytes);
+        let remaining_cap = stream_remaining.min(global_remaining);
         if remaining_cap == 0 {
             return;
         }
         let take_len = payload.len().min(remaining_cap);
         state.total_buffered += take_len;
+        self.total_buffered_bytes += take_len;
         state.segments.push(SegmentChunk {
             seq,
             timestamp,
@@ -187,6 +196,8 @@ impl TcpStreamReassembler {
 
     pub fn finalize(mut self) -> Vec<ReassembledStream> {
         let mut out = Vec::new();
+        let mut total_output_bytes = 0usize;
+        let mut total_gap_fill_bytes = 0usize;
         for key in self.order {
             let Some(mut state) = self.streams.remove(&key) else {
                 continue;
@@ -197,6 +208,11 @@ impl TcpStreamReassembler {
             let Some(base_seq) = state.base_seq else {
                 continue;
             };
+            let global_stream_cap = MAX_TOTAL_REASSEMBLED_BYTES.saturating_sub(total_output_bytes);
+            if global_stream_cap == 0 {
+                break;
+            }
+            let effective_stream_cap = MAX_STREAM_BYTES.min(global_stream_cap);
 
             // Compute relative offset using wrapping subtraction; guard against pre-base wraparound
             // by treating offsets > 0x8000_0000 as pre-base and shifting base if needed.
@@ -205,7 +221,7 @@ impl TcpStreamReassembler {
                 if rel >= 0x8000_0000 { 0u32 } else { rel }
             });
 
-            let mut data = Vec::with_capacity(state.total_buffered);
+            let mut data = Vec::with_capacity(state.total_buffered.min(effective_stream_cap));
             let mut timestamp_marks = Vec::new();
             let mut cursor_rel = 0u32;
 
@@ -220,23 +236,31 @@ impl TcpStreamReassembler {
                     let slice = &seg.data[behind..];
                     let already = cursor_rel as usize;
                     if slice.len() > already {
+                        let avail = effective_stream_cap.saturating_sub(data.len());
+                        if avail == 0 {
+                            break;
+                        }
+                        let take = (slice.len() - already).min(avail);
                         let start_off = data.len();
                         if let Some(ts) = seg.timestamp {
                             timestamp_marks.push((start_off, ts));
                         }
-                        data.extend_from_slice(&slice[already..]);
+                        data.extend_from_slice(&slice[already..already + take]);
                         cursor_rel = data.len() as u32;
                     }
                     continue;
                 }
 
                 if rel > cursor_rel {
-                    // Gap in sequence space: fill with zeros up to bounded cap.
+                    // Gap in sequence space: fill with zeros up to per-stream and global caps.
                     let gap = (rel - cursor_rel) as usize;
-                    if data.len().saturating_add(gap) > MAX_STREAM_BYTES {
+                    if data.len().saturating_add(gap) > effective_stream_cap
+                        || total_gap_fill_bytes.saturating_add(gap) > MAX_TOTAL_GAP_FILL_BYTES
+                    {
                         break;
                     }
                     data.resize(data.len() + gap, 0);
+                    total_gap_fill_bytes += gap;
                     cursor_rel = rel;
                 }
 
@@ -245,7 +269,7 @@ impl TcpStreamReassembler {
                     continue;
                 }
                 let slice = &seg.data[overlap..];
-                let avail = MAX_STREAM_BYTES.saturating_sub(data.len());
+                let avail = effective_stream_cap.saturating_sub(data.len());
                 if avail == 0 {
                     break;
                 }
@@ -259,6 +283,7 @@ impl TcpStreamReassembler {
             }
 
             if !data.is_empty() {
+                total_output_bytes = total_output_bytes.saturating_add(data.len());
                 out.push(ReassembledStream {
                     key,
                     data,
@@ -298,5 +323,27 @@ mod tests {
         let streams = r.finalize();
         assert_eq!(streams.len(), 1);
         assert_eq!(streams[0].data, b"HelloWorld!");
+    }
+
+    #[test]
+    fn test_tcp_stream_global_gap_bomb_is_bounded() {
+        let mut r = TcpStreamReassembler::new();
+        // Attempt 200 streams each with a ~2 MiB synthetic sequence gap (~400 MiB if unbounded)
+        for port in 1000u16..1200u16 {
+            let key = StreamKey {
+                src_ip: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
+                src_port: port,
+                dst_ip: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)),
+                dst_port: 80,
+            };
+            r.ingest_segment(key, 100, 0x0018, None, b"A");
+            r.ingest_segment(key, 100 + 2 * 1024 * 1024, 0x0018, None, b"B");
+        }
+        let streams = r.finalize();
+        let total: usize = streams.iter().map(|s| s.data.len()).sum();
+        assert!(
+            total <= MAX_TOTAL_GAP_FILL_BYTES + 4096,
+            "gap bomb exceeded bounded budget: {total} bytes"
+        );
     }
 }

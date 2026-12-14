@@ -1200,17 +1200,31 @@ mod tests {
             json!(guap_mcp::JsonRpcError::INVALID_PARAMS)
         );
 
-        // 6. AddRouteAction::rollback rejects missing existed_before fail-closed
+        // 6. Tampered snapshot (removed existed_before) is blocked by server-side auth (-32003),
+        //    and once registered AddRouteAction::rollback also rejects missing existed_before fail-closed (-32602).
         let mut missing_existed = add_snap;
         missing_existed
             .before_state
             .as_object_mut()
             .unwrap()
             .remove("existed_before");
-        let missing_existed_err = reg
+        let tampered_err = reg
             .handle_jsonrpc_request(&json!({
                 "jsonrpc": "2.0",
                 "id": 6,
+                "method": "guap/rollback",
+                "params": { "snapshot": missing_existed, "dry_run": false, "confirm_destructive": true }
+            }))
+            .unwrap();
+        assert_eq!(
+            tampered_err["error"]["code"],
+            json!(guap_mcp::JsonRpcError::POLICY_DENIED)
+        );
+        reg.register_issued_snapshot(missing_existed.clone());
+        let missing_existed_err = reg
+            .handle_jsonrpc_request(&json!({
+                "jsonrpc": "2.0",
+                "id": 7,
                 "method": "guap/rollback",
                 "params": { "snapshot": missing_existed, "dry_run": false, "confirm_destructive": true }
             }))

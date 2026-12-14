@@ -10,6 +10,7 @@ use net2rust_core::{ExecutionMode, NetContext, NetError, NetResult, OfflineConfi
 use crate::model::{load_fixture_json, plan_filter_query, split_target_list};
 use crate::transport::{
     MockRdapTransport, MockWhoisTransport, RdapTransport, StdWhoisTransport, UreqRdapTransport, WhoisTransport,
+    validate_whois_referral_target,
 };
 use crate::whois::{
     DomainWhoisRecord, merge_domain_records, normalize_domain, parse_rdap_domain, parse_whois_domain, rdap_domain_url,
@@ -73,6 +74,7 @@ fn resolve_via_whois(domain: &str, whois: &dyn WhoisTransport, timeout: Duration
             let refer = iana_rec.referral_server.ok_or_else(|| {
                 NetError::NetworkError(format!("IANA WHOIS returned no referral server for TLD '.{tld}'"))
             })?;
+            validate_whois_referral_target(&refer, 43)?;
             (refer, domain.to_string())
         }
     };
@@ -87,6 +89,9 @@ fn resolve_via_whois(domain: &str, whois: &dyn WhoisTransport, timeout: Duration
         let Some(ref_srv) = current.referral_server.clone() else {
             break;
         };
+        if validate_whois_referral_target(&ref_srv, 43).is_err() {
+            break;
+        }
         let key = ref_srv.to_ascii_lowercase();
         if !visited.insert(key) {
             break;
