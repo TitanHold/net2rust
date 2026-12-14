@@ -12,7 +12,10 @@ use serde::{Deserialize, Serialize};
 use crate::geoip_db::OfflineIpDb;
 use crate::model::{plan_filter_query, split_target_list};
 use crate::tools::ipnet::build_offline_transports;
-use crate::transport::{RdapTransport, StdWhoisTransport, UreqRdapTransport, WhoisTransport};
+use crate::transport::{
+    RdapTransport, StdWhoisTransport, UreqRdapTransport, WhoisTransport, validate_rdap_referral_url,
+    validate_whois_referral_target,
+};
 use crate::whois::{
     IpNetRecord, infer_rir_from_host, parse_rdap_ip, parse_whois_ip, rir_whois_query_string, select_rir_for_ip,
 };
@@ -122,6 +125,9 @@ fn chase_rdap_ip(
     let mut last_good: Option<IpNetRecord> = None;
 
     for _hop in 0..MAX_REFERRAL_HOPS {
+        if validate_rdap_referral_url(&current_url).is_err() {
+            break;
+        }
         let norm = normalize_rdap_key(&current_url);
         if !visited.insert(norm) {
             break;
@@ -162,6 +168,9 @@ pub fn chase_whois_ip(
         if let Some((h, p)) = parse_host_port(&current_host) {
             current_host = h;
             current_port = p;
+        }
+        if validate_whois_referral_target(&current_host, current_port).is_err() {
+            break;
         }
         let key = (current_host.to_ascii_lowercase(), current_port);
         if !visited.insert(key) {
