@@ -15,6 +15,16 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 
 > **Platform Support:** Windows (`x86_64`) and Linux (`x86_64`). macOS is currently not supported for the time being.
 
+<!-- GUAP-ALPHA-START -->
+## v1 Alpha Pre-Release & Screenshots
+
+- **Initial v1 Alpha Release (`2026.12.15-ebd9`)**: [Net2Rust v1 Alpha (2026.12.15-ebd9)](https://github.com/TitanHold/net2rust/releases/tag/2026.12.15-ebd9) *(Windows `x86_64` static CRT + Linux `x86_64`; clean-OS Windows Sandbox verified in `gate-20261215092540`)*.
+
+| Native Win32 (`net2rust-win32.exe`) | Cross-Platform Iced 0.14 (`net2rust-iced`) |
+| :---: | :---: |
+| ![net2rust Win32 GUI](docs/screenshots/net2rust-win32.png) | ![net2rust Iced GUI](docs/screenshots/net2rust-iced.png) |
+<!-- GUAP-ALPHA-END -->
+
 **`net2rust`** is a memory-safe, credential-free 55-tool network diagnostics, packet telemetry, LAN discovery, OSINT, and Wi-Fi/Bluetooth suite written in Rust (Edition 2024, MSRV `1.89`) on top of [`guap-kit`](https://github.com/TitanHold/guap-kit):
 1. **`net2rust-win32`** (**WinSafe `0.0.29`**) — Native zero-GPU Win32 Common Controls console (`LVS_OWNERDATA` virtual grid, ComCtl v6, Per-Monitor DPI v2).
 2. **`net2rust-iced`** (**Iced `0.14`**) — Cross-platform retained-mode GUI (`wgpu` + `tiny-skia` CPU fallback).
