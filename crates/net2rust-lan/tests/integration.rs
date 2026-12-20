@@ -346,7 +346,12 @@ fn test_loopback_speedtest_and_nbstat_integration() {
     });
 
     let url = format!("http://127.0.0.1:{port}/bench.bin");
-    let speed = SpeedtestProvider::new(NetContext::live()).with_urls(vec![url]);
+    let speed = SpeedtestProvider::new(NetContext::live())
+        .with_urls(vec![url])
+        .with_options(net2rust_lan::speedtest::DownloadOptions {
+            allow_local: true,
+            ..Default::default()
+        });
     let data = speed.query(&TableQuery::default()).unwrap();
     t.join().unwrap();
     assert_eq!(data.total_rows, 1);
