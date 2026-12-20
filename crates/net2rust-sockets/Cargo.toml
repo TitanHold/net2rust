@@ -19,7 +19,6 @@ chrono.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
-tokio.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true

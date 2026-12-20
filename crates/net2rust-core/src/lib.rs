@@ -5,6 +5,7 @@ pub mod error;
 pub mod net_primitives;
 pub mod packet;
 pub mod r4;
+pub mod ssrf;
 pub mod types;
 
 pub use context::{ExecutionMode, NetContext, OfflineConfig};

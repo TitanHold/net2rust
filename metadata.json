@@ -26,8 +26,7 @@
   "target_mode": "dual",
   "supported_os": [
     "windows",
-    "linux",
-    "macos"
+    "linux"
   ],
   "requires_elevation_live": true,
   "offline_args": [
@@ -45,8 +44,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -60,8 +58,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -75,8 +72,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -90,8 +86,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -105,8 +100,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -120,8 +114,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -148,8 +141,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -163,8 +155,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -178,8 +169,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -193,8 +183,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -208,8 +197,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -223,8 +211,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires access to live OS TCP/UDP socket tables, routing state, or ETW network streams."
@@ -240,8 +227,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": null
@@ -257,8 +243,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": null
@@ -274,8 +259,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -291,8 +275,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -308,8 +291,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -325,8 +307,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -342,8 +323,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -359,8 +339,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -376,8 +355,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -393,8 +371,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": null
@@ -410,8 +387,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": null
@@ -425,8 +401,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Sends active ICMP/ARP/SMB/DNS probes across live host network interfaces."
@@ -440,8 +415,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": "Sends active ICMP/ARP/SMB/DNS probes across live host network interfaces."
@@ -455,8 +429,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": "Sends active ICMP/ARP/SMB/DNS probes across live host network interfaces."
@@ -470,8 +443,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Sends active ICMP/ARP/SMB/DNS probes across live host network interfaces."
@@ -485,8 +457,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Sends active ICMP/ARP/SMB/DNS probes across live host network interfaces."
@@ -500,8 +471,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Sends active ICMP/ARP/SMB/DNS probes across live host network interfaces."
@@ -515,8 +485,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Sends active ICMP/ARP/SMB/DNS probes across live host network interfaces."
@@ -556,8 +525,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Sends active ICMP/ARP/SMB/DNS probes across live host network interfaces."
@@ -571,8 +539,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Sends active ICMP/ARP/SMB/DNS probes across live host network interfaces."
@@ -586,8 +553,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Performs live network WHOIS, RDAP, or DNS queries for osint.ipnet."
@@ -601,8 +567,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Performs live network WHOIS, RDAP, or DNS queries for osint.whosip."
@@ -618,8 +583,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -633,8 +597,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Performs live network WHOIS, RDAP, or DNS queries for osint.whois-domain."
@@ -648,8 +611,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Performs live network WHOIS, RDAP, or DNS queries for osint.whoiscl."
@@ -663,8 +625,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Performs live network WHOIS, RDAP, or DNS queries for osint.dns."
@@ -678,8 +639,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Performs live network WHOIS, RDAP, or DNS queries for osint.hosting."
@@ -695,8 +655,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -710,8 +669,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Queries live host interface IPv4/IPv6 DNS configuration."
@@ -738,8 +696,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires live WLAN or Bluetooth radio hardware and OS wireless stack."
@@ -753,8 +710,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": "Requires live WLAN or Bluetooth radio hardware and OS wireless stack."
@@ -768,8 +724,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires live WLAN or Bluetooth radio hardware and OS wireless stack."
@@ -783,8 +738,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires live WLAN or Bluetooth radio hardware and OS wireless stack."
@@ -824,8 +778,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires live WLAN or Bluetooth radio hardware and OS wireless stack."
@@ -839,8 +792,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires live WLAN or Bluetooth radio hardware and OS wireless stack."
@@ -854,8 +806,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires live WLAN or Bluetooth radio hardware and OS wireless stack."
@@ -869,8 +820,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Requires live WLAN or Bluetooth radio hardware and OS wireless stack."
@@ -884,8 +834,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": "Modifies live OS TCP socket or routing table state."
@@ -899,8 +848,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": "Modifies live OS TCP socket or routing table state."
@@ -914,8 +862,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": "Modifies live OS TCP socket or routing table state."
@@ -929,8 +876,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": "Transmits live Wake-on-LAN packets or closes live SMB file handles."
@@ -957,8 +903,7 @@
       "offline_args": [],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": true,
       "unavailable_reason_offline": "Modifies live OS interface DNS server configuration."

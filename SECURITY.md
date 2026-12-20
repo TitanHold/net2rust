@@ -2,6 +2,8 @@
 
 ## Supported Versions
 
+Active Alpha releases follow GUAP Policy G10 Git tags (latest tagged release: `2026.12.15-ebd9`).
+
 | Version | Supported |
 | :--- | :--- |
 | `0.1.x` | :white_check_mark: |
@@ -29,7 +31,7 @@ Please **do not** report security vulnerabilities through public GitHub issues, 
    Open the **Security** tab on [`TitanHold/net2rust`](https://github.com/TitanHold/net2rust/security/advisories/new) and select **Report a vulnerability** to submit a private advisory directly to maintainers.
 2. **Secondary Channel — Email:**  
    If Private Vulnerability Reporting is unavailable, email **security@titanhold.ca** with:
-   - Affected repository name, commit SHA (64-character SHA-256) or release tag
+   - Affected repository name, commit SHA (40-character SHA-1) or release tag
    - Clear description of the issue and potential impact
    - Minimal steps or proof-of-concept to reproduce
    - Any suggested remediation or patches
