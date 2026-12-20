@@ -1,4 +1,5 @@
 use std::io::Read;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -6,18 +7,34 @@ use guap_table::{
     CellValue, ColumnDef, ColumnType, Row, SortDirection, TableData, TableError, TableProvider, TableQuery,
     TableSchema, apply_query,
 };
+use net2rust_core::ssrf::{
+    parse_http_url_authority, resolve_public_socket_addrs, resolve_redirect_url, url_shares_origin,
+    validate_public_http_url,
+};
 use net2rust_core::{NetContext, NetError, NetResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::fixtures;
 
+/// Default maximum download size per speedtest URL (256 MiB).
+pub const DEFAULT_MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// Default maximum total elapsed request + transfer duration per speedtest URL (60 seconds).
+pub const DEFAULT_MAX_DURATION: Duration = Duration::from_secs(60);
+/// Maximum number of HTTP redirects followed by `UreqDownloadTransport`.
+pub const MAX_DOWNLOAD_REDIRECTS: usize = 5;
+
 #[derive(Debug, Clone)]
 pub struct DownloadOptions {
     pub connect_timeout: Duration,
     pub read_timeout: Duration,
+    /// Maximum bytes to download (`None` falls back to `DEFAULT_MAX_BYTES`).
     pub max_bytes: Option<u64>,
+    /// Maximum total elapsed duration (`None` falls back to `DEFAULT_MAX_DURATION`).
     pub max_duration: Option<Duration>,
+    /// Allow loopback, private, and non-80/443 targets on the initial origin (for explicit local LAN/test runs).
+    /// Defaults to `false` (strict public-only SSRF enforcement on every hop).
+    pub allow_local: bool,
 }
 
 impl Default for DownloadOptions {
@@ -25,8 +42,9 @@ impl Default for DownloadOptions {
         Self {
             connect_timeout: Duration::from_secs(5),
             read_timeout: Duration::from_secs(10),
-            max_bytes: None,
-            max_duration: None,
+            max_bytes: Some(DEFAULT_MAX_BYTES),
+            max_duration: Some(DEFAULT_MAX_DURATION),
+            allow_local: false,
         }
     }
 }
@@ -48,14 +66,25 @@ pub trait DownloadTransport: Send + Sync {
     fn download(&self, url: &str, opts: &DownloadOptions) -> NetResult<DownloadMeasurement>;
 }
 
+/// Validates a speedtest URL against SSRF (scheme, control chars, userinfo, port 80/443, and public host/IP).
 pub fn validate_http_url(url: &str) -> NetResult<()> {
-    let lower = url.trim().to_ascii_lowercase();
-    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
-        return Err(NetError::InvalidInput(format!(
-            "unsupported URL scheme for speedtest (expected http:// or https://): {url}"
-        )));
+    validate_public_http_url(url, "speedtest URL")
+}
+
+fn validate_download_url(url: &str, allow_local: bool) -> NetResult<()> {
+    if allow_local {
+        parse_http_url_authority(url, "speedtest URL").map(|_| ())
+    } else {
+        validate_http_url(url)
     }
-    Ok(())
+}
+
+struct PublicOnlyResolver;
+
+impl ureq::Resolver for PublicOnlyResolver {
+    fn resolve(&self, netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
+        resolve_public_socket_addrs(netloc)
+    }
 }
 
 /// Computes `(speed_kbps, speed_mbps)` safely, returning `(0.0, 0.0)` when `duration <= 0` or `bytes == 0`.
@@ -74,87 +103,120 @@ pub struct UreqDownloadTransport;
 
 impl DownloadTransport for UreqDownloadTransport {
     fn download(&self, url: &str, opts: &DownloadOptions) -> NetResult<DownloadMeasurement> {
-        validate_http_url(url)?;
-
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(opts.connect_timeout)
-            .timeout_read(opts.read_timeout)
-            .try_proxy_from_env(false)
-            .redirects(5)
-            .build();
-
+        let initial_url = url.trim().to_string();
+        let effective_max_bytes = opts.max_bytes.unwrap_or(DEFAULT_MAX_BYTES);
+        let effective_max_duration = opts.max_duration.unwrap_or(DEFAULT_MAX_DURATION);
+        let mut current_url = initial_url.clone();
+        let mut allow_hop_local = opts.allow_local;
         let t_req = Instant::now();
-        let resp = match agent.get(url).set("Accept-Encoding", "identity").call() {
-            Ok(r) => r,
-            Err(ureq::Error::Status(code, r)) => {
-                let ctype = r.header("Content-Type").unwrap_or("").to_string();
-                return Ok(DownloadMeasurement {
-                    url: url.to_string(),
-                    status_code: u64::from(code),
-                    bytes_downloaded: 0,
-                    duration_ms: t_req.elapsed().as_millis() as u64,
-                    speed_kbps: 0.0,
-                    speed_mbps: 0.0,
-                    content_type: ctype,
-                    result: "Failed".to_string(),
-                    ttfb_ms: t_req.elapsed().as_secs_f64() * 1000.0,
-                });
-            }
-            Err(ureq::Error::Transport(t)) => {
-                return Err(NetError::NetworkError(format!("HTTP transport error for {url}: {t}")));
-            }
-        };
 
-        let ttfb_ms = t_req.elapsed().as_secs_f64() * 1000.0;
-        let status_code = u64::from(resp.status());
-        let content_type = resp.header("Content-Type").unwrap_or("").to_string();
+        for hop in 0..=MAX_DOWNLOAD_REDIRECTS {
+            validate_download_url(&current_url, allow_hop_local)?;
 
-        let mut reader = resp.into_reader();
-        let mut buf = [0u8; 65_536];
-        let mut bytes_downloaded = 0u64;
-        let t_transfer = Instant::now();
-
-        loop {
-            if let Some(max_dur) = opts.max_duration
-                && t_transfer.elapsed() >= max_dur
-            {
-                break;
+            let remaining = effective_max_duration.saturating_sub(t_req.elapsed());
+            if remaining.is_zero() {
+                return Err(NetError::NetworkError(format!(
+                    "speedtest deadline exceeded for {current_url}"
+                )));
             }
-            if let Some(max_bytes) = opts.max_bytes
-                && bytes_downloaded >= max_bytes
-            {
-                break;
-            }
+            let connect_timeout = opts.connect_timeout.min(remaining);
+            let read_timeout = opts.read_timeout.min(remaining);
 
-            let to_read = if let Some(max_bytes) = opts.max_bytes {
-                let rem = usize::try_from(max_bytes.saturating_sub(bytes_downloaded)).unwrap_or(buf.len());
-                buf.len().min(rem.max(1))
-            } else {
-                buf.len()
+            let mut builder = ureq::AgentBuilder::new()
+                .timeout_connect(connect_timeout)
+                .timeout_read(read_timeout)
+                .try_proxy_from_env(false)
+                .redirects(0);
+            if !allow_hop_local {
+                builder = builder.resolver(PublicOnlyResolver);
+            }
+            let agent = builder.build();
+
+            let resp = match agent.get(&current_url).set("Accept-Encoding", "identity").call() {
+                Ok(r) => r,
+                Err(ureq::Error::Status(code, r)) => {
+                    let ctype = r.header("Content-Type").unwrap_or("").to_string();
+                    return Ok(DownloadMeasurement {
+                        url: url.to_string(),
+                        status_code: u64::from(code),
+                        bytes_downloaded: 0,
+                        duration_ms: t_req.elapsed().as_millis() as u64,
+                        speed_kbps: 0.0,
+                        speed_mbps: 0.0,
+                        content_type: ctype,
+                        result: "Failed".to_string(),
+                        ttfb_ms: t_req.elapsed().as_secs_f64() * 1000.0,
+                    });
+                }
+                Err(ureq::Error::Transport(t)) => {
+                    return Err(NetError::NetworkError(format!(
+                        "HTTP transport error for {current_url}: {t}"
+                    )));
+                }
             };
 
-            let n = reader
-                .read(&mut buf[..to_read])
-                .map_err(|e| NetError::NetworkError(format!("stream read error for {url}: {e}")))?;
-            if n == 0 {
-                break;
+            let status = resp.status();
+            if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                if hop == MAX_DOWNLOAD_REDIRECTS {
+                    return Err(NetError::NetworkError(format!(
+                        "speedtest request exceeded {MAX_DOWNLOAD_REDIRECTS} redirects at '{current_url}'"
+                    )));
+                }
+                let location = resp.header("Location").ok_or_else(|| {
+                    NetError::NetworkError(format!(
+                        "speedtest redirect {status} from '{current_url}' missing Location header"
+                    ))
+                })?;
+                let next_url = resolve_redirect_url(&current_url, location, "speedtest redirect Location")?;
+                allow_hop_local = opts.allow_local && url_shares_origin(&next_url, &initial_url);
+                current_url = next_url;
+                continue;
             }
-            bytes_downloaded = bytes_downloaded.saturating_add(n as u64);
+
+            let ttfb_ms = t_req.elapsed().as_secs_f64() * 1000.0;
+            let status_code = u64::from(status);
+            let content_type = resp.header("Content-Type").unwrap_or("").to_string();
+
+            let mut reader = resp.into_reader();
+            let mut buf = [0u8; 65_536];
+            let mut bytes_downloaded = 0u64;
+            let t_transfer = Instant::now();
+
+            loop {
+                if t_req.elapsed() >= effective_max_duration || bytes_downloaded >= effective_max_bytes {
+                    break;
+                }
+
+                let rem = usize::try_from(effective_max_bytes.saturating_sub(bytes_downloaded)).unwrap_or(buf.len());
+                let to_read = buf.len().min(rem.max(1));
+
+                let n = reader
+                    .read(&mut buf[..to_read])
+                    .map_err(|e| NetError::NetworkError(format!("stream read error for {current_url}: {e}")))?;
+                if n == 0 {
+                    break;
+                }
+                bytes_downloaded = bytes_downloaded.saturating_add(n as u64);
+            }
+
+            let transfer_elapsed = t_transfer.elapsed();
+            let (speed_kbps, speed_mbps) = compute_throughput(bytes_downloaded, transfer_elapsed);
+            return Ok(DownloadMeasurement {
+                url: url.to_string(),
+                status_code,
+                bytes_downloaded,
+                duration_ms: transfer_elapsed.as_millis() as u64,
+                speed_kbps,
+                speed_mbps,
+                content_type,
+                result: "Completed".to_string(),
+                ttfb_ms,
+            });
         }
 
-        let transfer_elapsed = t_transfer.elapsed();
-        let (speed_kbps, speed_mbps) = compute_throughput(bytes_downloaded, transfer_elapsed);
-        Ok(DownloadMeasurement {
-            url: url.to_string(),
-            status_code,
-            bytes_downloaded,
-            duration_ms: transfer_elapsed.as_millis() as u64,
-            speed_kbps,
-            speed_mbps,
-            content_type,
-            result: "Completed".to_string(),
-            ttfb_ms,
-        })
+        Err(NetError::NetworkError(format!(
+            "speedtest request exceeded {MAX_DOWNLOAD_REDIRECTS} redirects"
+        )))
     }
 }
 
@@ -326,9 +388,28 @@ mod tests {
         assert!((kbps - 1024.0).abs() < 1e-6);
         assert!((mbps - 8.388608).abs() < 1e-6);
 
-        assert!(validate_http_url("http://127.0.0.1:8080/test.bin").is_ok());
-        assert!(validate_http_url("https://localhost/test.bin").is_ok());
+        let defaults = DownloadOptions::default();
+        assert!(!defaults.allow_local);
+        assert_eq!(defaults.max_bytes, Some(DEFAULT_MAX_BYTES));
+        assert_eq!(defaults.max_duration, Some(DEFAULT_MAX_DURATION));
+
+        assert!(validate_http_url("https://speed.cloudflare.com/__down?bytes=1000").is_ok());
+        assert!(validate_http_url("HTTPS://example.com/test.bin").is_ok());
+        assert!(validate_http_url("http://127.0.0.1:8080/test.bin").is_err());
+        assert!(validate_http_url("https://localhost/test.bin").is_err());
+        assert!(validate_http_url("http://169.254.169.254/latest/meta-data/").is_err());
+        assert!(validate_http_url("http://[::ffff:127.0.0.1]/admin").is_err());
+        assert!(validate_http_url("http://[2002:7f00:0001::1]/admin").is_err());
+        assert!(validate_http_url("https://example.com:8443/test.bin").is_err());
+        assert!(validate_http_url("https://user@example.com/test.bin").is_err());
+        assert!(validate_http_url("https://example.com/test.bin\r\nX-Injected: 1").is_err());
         assert!(validate_http_url("ftp://127.0.0.1/file").is_err());
+
+        let resolver = PublicOnlyResolver;
+        assert!(ureq::Resolver::resolve(&resolver, "1.1.1.1:443").is_ok());
+        assert!(ureq::Resolver::resolve(&resolver, "1.1.1.1:80").is_ok());
+        assert!(ureq::Resolver::resolve(&resolver, "1.1.1.1:6379").is_err());
+        assert!(ureq::Resolver::resolve(&resolver, "127.0.0.1:443").is_err());
     }
 
     #[test]
@@ -336,7 +417,7 @@ mod tests {
         // 1) MockDownloadTransport
         let mock_provider = SpeedtestProvider::new(NetContext::live())
             .with_transport(Arc::new(MockDownloadTransport))
-            .with_urls(vec!["http://localhost/payload.bin".into()]);
+            .with_urls(vec!["https://example.com/payload.bin".into()]);
         let mock_data = mock_provider.query(&TableQuery::default()).unwrap();
         assert_eq!(mock_data.total_rows, 1);
         assert_eq!(mock_data.rows[0].cells[2], CellValue::Bytes(1_048_576));
@@ -365,7 +446,12 @@ mod tests {
         });
 
         let url = format!("http://127.0.0.1:{port}/test.bin");
-        let live_provider = SpeedtestProvider::new(NetContext::live()).with_urls(vec![url.clone()]);
+        let live_provider = SpeedtestProvider::new(NetContext::live())
+            .with_options(DownloadOptions {
+                allow_local: true,
+                ..Default::default()
+            })
+            .with_urls(vec![url.clone()]);
         let data = live_provider.query(&TableQuery::default()).unwrap();
         server_thread.join().unwrap();
 
@@ -397,6 +483,7 @@ mod tests {
         let capped = SpeedtestProvider::new(NetContext::live())
             .with_options(DownloadOptions {
                 max_bytes: Some(32_768),
+                allow_local: true,
                 ..Default::default()
             })
             .with_urls(vec![
@@ -421,5 +508,121 @@ mod tests {
             .unwrap();
         assert_eq!(missing_row.cells[1], CellValue::Uint(404));
         assert_eq!(missing_row.cells[7], CellValue::Text("Failed".into()));
+    }
+
+    #[test]
+    fn test_speedtest_rejects_ssrf_redirects_and_enforces_duration_cap() {
+        let transport = UreqDownloadTransport;
+
+        // Default options refuse loopback without allow_local.
+        let err = transport
+            .download("http://127.0.0.1:80/test.bin", &DownloadOptions::default())
+            .unwrap_err();
+        assert!(
+            matches!(err, NetError::InvalidInput(ref msg) if msg.contains("SSRF refusal")),
+            "expected SSRF refusal for default loopback download, got {err:?}"
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // Exact request count: 3 SSRF redirect hops + 2 (to-rel -> final) + 6 (loop 0..=5) + 1 (trickle) = 12.
+        let server = std::thread::spawn(move || {
+            for _ in 0..12 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut req_buf = [0u8; 2048];
+                let n = stream.read(&mut req_buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&req_buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                if first_line.starts_with("GET /to-imds ") {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest/meta-data/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                } else if first_line.starts_with("GET /to-port ") {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 302 Found\r\nLocation: http://1.1.1.1:6379/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                } else if first_line.starts_with("GET /to-userinfo ") {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 302 Found\r\nLocation: https://user:pass@example.com/file\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                } else if first_line.starts_with("GET /to-rel ") {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                } else if first_line.starts_with("GET /loop ") {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                } else if first_line.starts_with("GET /trickle ") {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 2048\r\nConnection: close\r\n\r\n",
+                    );
+                    let _ = stream.write_all(&[0xABu8; 64]);
+                    let _ = stream.flush();
+                    for _ in 0..20 {
+                        std::thread::sleep(Duration::from_millis(40));
+                        if stream.write_all(&[0xCDu8; 16]).is_err() {
+                            break;
+                        }
+                        let _ = stream.flush();
+                    }
+                } else {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 4\r\nConnection: close\r\n\r\nOK!!",
+                    );
+                }
+                let _ = stream.flush();
+            }
+        });
+
+        let local_opts = DownloadOptions {
+            allow_local: true,
+            ..Default::default()
+        };
+
+        for path in ["to-imds", "to-port", "to-userinfo"] {
+            let err = transport
+                .download(&format!("http://127.0.0.1:{port}/{path}"), &local_opts)
+                .unwrap_err();
+            assert!(
+                matches!(err, NetError::InvalidInput(ref msg) if msg.contains("SSRF refusal")),
+                "expected SSRF refusal for /{path}, got {err:?}"
+            );
+        }
+
+        let ok = transport
+            .download(&format!("http://127.0.0.1:{port}/to-rel"), &local_opts)
+            .unwrap();
+        assert_eq!(ok.status_code, 200);
+        assert_eq!(ok.bytes_downloaded, 4);
+
+        let loop_err = transport
+            .download(&format!("http://127.0.0.1:{port}/loop"), &local_opts)
+            .unwrap_err();
+        assert!(
+            matches!(loop_err, NetError::NetworkError(ref msg) if msg.contains("exceeded 5 redirects")),
+            "expected redirect cap error, got {loop_err:?}"
+        );
+
+        let started = Instant::now();
+        let trickle = transport
+            .download(
+                &format!("http://127.0.0.1:{port}/trickle"),
+                &DownloadOptions {
+                    connect_timeout: Duration::from_secs(2),
+                    read_timeout: Duration::from_secs(2),
+                    max_bytes: Some(2048),
+                    max_duration: Some(Duration::from_millis(120)),
+                    allow_local: true,
+                },
+            )
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_millis(600));
+        assert!(trickle.bytes_downloaded < 384);
+        assert_eq!(trickle.result, "Completed");
+
+        server.join().unwrap();
     }
 }

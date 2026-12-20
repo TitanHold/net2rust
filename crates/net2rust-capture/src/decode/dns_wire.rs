@@ -1,6 +1,7 @@
 //! RFC 1035 wire DNS/mDNS parser with compression pointer loop/OOB protection,
 //! TCP 2-byte length-prefixed framing, and RFC 6762 mDNS cache-flush class masking.
 
+use std::collections::HashSet;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use net2rust_core::{NetError, NetResult};
@@ -120,7 +121,7 @@ pub fn read_dns_name(msg: &[u8], start_offset: usize) -> NetResult<(String, usiz
         )));
     }
 
-    let mut visited = vec![false; msg.len()];
+    let mut visited = HashSet::with_capacity(16);
     let mut cursor = start_offset;
     let mut jumped = false;
     let mut next_offset = start_offset;
@@ -132,12 +133,11 @@ pub fn read_dns_name(msg: &[u8], start_offset: usize) -> NetResult<(String, usiz
         if cursor >= msg.len() {
             return Err(NetError::ParseError(format!("truncated DNS name at offset {cursor}")));
         }
-        if visited[cursor] {
+        if !visited.insert(cursor) {
             return Err(NetError::ParseError(format!(
                 "DNS compression pointer cycle detected at offset {cursor}"
             )));
         }
-        visited[cursor] = true;
 
         let tag = msg[cursor];
         if tag == 0 {
@@ -163,7 +163,7 @@ pub fn read_dns_name(msg: &[u8], start_offset: usize) -> NetResult<(String, usiz
                     "invalid forward/self DNS compression pointer {ptr} >= {cursor}"
                 )));
             }
-            if visited[ptr] {
+            if visited.contains(&ptr) {
                 return Err(NetError::ParseError(format!(
                     "DNS compression pointer cycle to offset {ptr}"
                 )));
@@ -470,5 +470,61 @@ mod tests {
 
         let err = parse_dns_message(&msg, false).unwrap_err();
         assert!(matches!(err, NetError::ParseError(_)));
+    }
+
+    #[test]
+    fn test_dns_large_multi_rr_message_decodes_without_quadratic_visited_alloc() {
+        // 3,000 minimal A records (~45 KiB TCP DNS response) reusing a compressed name at offset 12.
+        let rr_count: u16 = 3000;
+        let mut msg = Vec::with_capacity(64 + usize::from(rr_count) * 16);
+        msg.extend_from_slice(&[
+            0xAB,
+            0xCD,
+            0x81,
+            0x80,
+            0x00,
+            0x01,
+            (rr_count >> 8) as u8,
+            (rr_count & 0xFF) as u8,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+        ]);
+        // Question: "a.test" A IN (offset 12)
+        msg.extend_from_slice(&[1, b'a', 4, b't', b'e', b's', b't', 0, 0, 1, 0, 1]);
+        for i in 0..rr_count {
+            msg.extend_from_slice(&[
+                0xC0,
+                0x0C, // pointer to "a.test"
+                0x00,
+                0x01, // A
+                0x00,
+                0x01, // IN
+                0x00,
+                0x00,
+                0x00,
+                0x3C, // TTL 60
+                0x00,
+                0x04, // RDLENGTH 4
+                10,
+                0,
+                (i >> 8) as u8,
+                (i & 0xFF) as u8,
+            ]);
+        }
+
+        let parsed = parse_dns_message(&msg, false).unwrap();
+        assert_eq!(parsed.answers.len(), usize::from(rr_count));
+        assert_eq!(parsed.answers[0].name, "a.test");
+        assert_eq!(
+            parsed.answers[usize::from(rr_count - 1)].rdata,
+            DnsRdata::A(Ipv4Addr::new(
+                10,
+                0,
+                ((rr_count - 1) >> 8) as u8,
+                ((rr_count - 1) & 0xFF) as u8
+            ))
+        );
     }
 }

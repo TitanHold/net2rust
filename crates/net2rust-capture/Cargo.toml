@@ -20,7 +20,6 @@ thiserror.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 libloading.workspace = true
-tokio.workspace = true
 byteorder.workspace = true
 
 [target.'cfg(windows)'.dependencies]

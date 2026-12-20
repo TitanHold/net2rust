@@ -422,6 +422,9 @@ pub struct McpArgs {
     /// Enforce DryRunOnly policy mode (takes precedence over --allow-mutating)
     #[arg(long)]
     pub dry_run_only: bool,
+    /// Optional directory for persisting RollbackSnapshot JSON receipts (0700 on Unix)
+    #[arg(long, value_name = "PATH")]
+    pub rollback_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -482,45 +485,27 @@ pub fn build_context(cli: &Cli) -> NetContext {
 }
 
 pub fn all_tool_descriptors() -> Vec<ToolDescriptor> {
-    net2rust_sockets::tool_descriptors()
-        .into_iter()
-        .chain(net2rust_capture::tool_descriptors())
-        .chain(net2rust_lan::tool_descriptors())
-        .chain(net2rust_osint::tool_descriptors())
-        .chain(net2rust_radio::tool_descriptors())
-        .collect()
+    net2rust_mcp::all_tool_descriptors()
 }
 
 pub fn all_providers(ctx: &NetContext) -> Vec<Arc<dyn TableProvider>> {
-    net2rust_sockets::providers(ctx)
-        .into_iter()
-        .chain(net2rust_capture::providers(ctx))
-        .chain(net2rust_lan::providers(ctx))
-        .chain(net2rust_osint::providers(ctx))
-        .chain(net2rust_radio::providers(ctx))
-        .collect()
+    net2rust_mcp::all_providers(ctx)
 }
 
 pub fn all_actions(ctx: &NetContext) -> Vec<Arc<dyn ActionCommand>> {
-    let store = Arc::new(RollbackStore::in_memory());
-    net2rust_sockets::actions_with_rollback_store(ctx, Arc::clone(&store))
-        .into_iter()
-        .chain(net2rust_capture::actions(ctx))
-        .chain(net2rust_lan::actions_with_rollback_store(ctx, Arc::clone(&store)))
-        .chain(net2rust_osint::actions_with_rollback_store(ctx, Arc::clone(&store)))
-        .chain(net2rust_radio::actions_with_rollback_store(ctx, store))
-        .collect()
+    net2rust_mcp::all_actions(ctx)
 }
 
 pub fn build_mcp_registry(ctx: &NetContext, policy: PolicyMode) -> McpServerRegistry {
-    let mut registry = McpServerRegistry::new(policy).with_server_info("net2rust-mcp", env!("CARGO_PKG_VERSION"));
-    for p in all_providers(ctx) {
-        registry.register_table(p);
-    }
-    for a in all_actions(ctx) {
-        registry.register_action(a);
-    }
-    registry
+    net2rust_mcp::build_registry(ctx, policy)
+}
+
+pub fn build_mcp_registry_with_rollback_store(
+    ctx: &NetContext,
+    policy: PolicyMode,
+    store: Arc<RollbackStore>,
+) -> McpServerRegistry {
+    net2rust_mcp::build_registry_with_rollback_store(ctx, policy, store)
 }
 
 pub fn parse_sort_compat(spec: Option<&str>) -> anyhow::Result<Vec<(String, SortDirection)>> {
@@ -882,7 +867,11 @@ fn run_mcp(cli: &Cli, ctx: &NetContext, args: &McpArgs) -> anyhow::Result<()> {
         cli.allow_mutating || args.allow_mutating,
         cli.dry_run_only || args.dry_run_only,
     );
-    let registry = build_mcp_registry(ctx, policy);
+    let store = match &args.rollback_dir {
+        Some(dir) => Arc::new(RollbackStore::with_dir(dir)?),
+        None => Arc::new(RollbackStore::in_memory()),
+    };
+    let registry = build_mcp_registry_with_rollback_store(ctx, policy, store);
     if args.tools {
         println!("{}", serde_json::to_string_pretty(&registry.list_tools())?);
         return Ok(());

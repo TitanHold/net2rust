@@ -467,4 +467,122 @@ fn test_net2rust_binary_cli_mcp_and_policy_subprocesses() {
     assert_eq!(lines[2]["error"]["code"], json!(-32003));
     assert_eq!(lines[3]["error"]["code"], json!(-32600));
     assert_eq!(lines[4]["error"]["code"], json!(-32600));
+
+    // Verify `net2rust mcp --rollback-dir` persists and preloads rollback snapshots across restarts.
+    let rb_dir = TempDirGuard::new("mcp_rollback_dir");
+    let rb_dir_str = rb_dir.path().to_string_lossy().into_owned();
+    let req_mutate = [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}).to_string(),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{
+                "name":"osint.set-dns.apply",
+                "arguments":{
+                    "interface":"Ethernet",
+                    "servers":["9.9.9.9"],
+                    "confirm_destructive":true
+                }
+            }
+        })
+        .to_string(),
+    ]
+    .join("\n")
+        + "\n";
+    let mut child1 = Command::new(bin)
+        .args(["mcp", "--offline", "--allow-mutating", "--rollback-dir", &rb_dir_str])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child1.stdin.as_mut().unwrap().write_all(req_mutate.as_bytes()).unwrap();
+    let out1 = child1.wait_with_output().unwrap();
+    assert!(
+        out1.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    let lines1: Vec<Value> = String::from_utf8(out1.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines1.len(), 2);
+    let mut_text = lines1[1]["result"]["content"][0]["text"].as_str().unwrap();
+    let mut_payload: Value = serde_json::from_str(mut_text).unwrap();
+    let snap = mut_payload["rollback_snapshot"].clone();
+    assert!(snap["snapshot_id"].as_str().is_some());
+
+    // Restart a fresh `net2rust mcp` process pointing at the same `--rollback-dir` and run `guap/rollback`.
+    let req_rollback = [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}).to_string(),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"guap/rollback",
+            "params":{
+                "snapshot": snap,
+                "dry_run": true
+            }
+        })
+        .to_string(),
+        json!({
+            "jsonrpc":"2.0",
+            "id":3,
+            "method":"guap/rollback",
+            "params":{
+                "snapshot": snap,
+                "dry_run": false,
+                "confirm_destructive": true
+            }
+        })
+        .to_string(),
+    ]
+    .join("\n")
+        + "\n";
+    let mut child2 = Command::new(bin)
+        .args(["mcp", "--offline", "--allow-mutating", "--rollback-dir", &rb_dir_str])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child2
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(req_rollback.as_bytes())
+        .unwrap();
+    let out2 = child2.wait_with_output().unwrap();
+    assert!(
+        out2.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    let lines2: Vec<Value> = String::from_utf8(out2.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines2.len(), 3);
+    assert_eq!(lines2[1]["result"]["isError"], json!(false), "got: {}", lines2[1]);
+    assert_eq!(
+        lines2[1]["result"]["structuredContent"]["dry_run"],
+        json!(true),
+        "got: {}",
+        lines2[1]
+    );
+    assert_eq!(lines2[2]["result"]["isError"], json!(false), "got: {}", lines2[2]);
+    assert_eq!(
+        lines2[2]["result"]["structuredContent"]["rollback"],
+        json!(true),
+        "got: {}",
+        lines2[2]
+    );
+    assert_eq!(
+        lines2[2]["result"]["structuredContent"]["restore_servers"],
+        json!(["1.1.1.1", "1.0.0.1"])
+    );
 }

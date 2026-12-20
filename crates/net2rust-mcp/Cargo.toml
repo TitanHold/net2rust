@@ -20,7 +20,6 @@ net2rust-capture.workspace = true
 net2rust-lan.workspace = true
 net2rust-osint.workspace = true
 net2rust-radio.workspace = true
-net2rust-report.workspace = true
 guap-table.workspace = true
 guap-mcp.workspace = true
 anyhow.workspace = true
