@@ -1060,3 +1060,101 @@ fn test_rollback_dir_cli_persistence_and_stdio_reload_roundtrip() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_all_13_mutating_actions_reject_unknown_parameters() {
+    let ctx = NetContext::offline(OfflineConfig::default());
+    let actions = all_actions(&ctx);
+    let registry = build_registry(&ctx, PolicyMode::AllowMutating);
+
+    let tools_val = registry.list_tools();
+    let tools = tools_val.as_array().expect("tools list must be JSON array");
+    let action_ids: BTreeSet<&str> = actions.iter().map(|a| a.command_id()).collect();
+
+    // 1. Every mutating action schema must declare additionalProperties: false.
+    for tool in tools {
+        let name = tool["name"].as_str().expect("tool name");
+        if action_ids.contains(name) {
+            assert_eq!(
+                tool["inputSchema"]["additionalProperties"],
+                json!(false),
+                "action '{name}' must set additionalProperties: false in inputSchema"
+            );
+        }
+    }
+
+    // 2. Every mutating action must reject unknown keys both via registry dispatch (-32602)
+    //    and via direct ActionCommand::execute() (McpToolError::InvalidParams).
+    let action_map: std::collections::HashMap<&str, _> = actions.iter().map(|a| (a.command_id(), a)).collect();
+
+    for (cmd_id, base_args) in mutating_sample_args() {
+        let mut with_unknown = base_args.clone();
+        with_unknown["unexpected_typo_param"] = json!(true);
+        with_unknown["confirm_destructive"] = json!(true);
+        with_unknown["dry_run"] = json!(true);
+
+        let err = registry.dispatch(cmd_id, &with_unknown).unwrap_err();
+        assert_eq!(
+            err.code,
+            JsonRpcError::INVALID_PARAMS,
+            "registry dispatch must reject unknown parameter on '{cmd_id}' with -32602, got {err:?}"
+        );
+
+        let action = action_map
+            .get(cmd_id)
+            .unwrap_or_else(|| panic!("missing action '{cmd_id}'"));
+        let direct_err = action.execute(&with_unknown, true).unwrap_err();
+        assert!(
+            matches!(direct_err, guap_mcp::McpToolError::InvalidParams(_)),
+            "direct execute must reject unknown parameter on '{cmd_id}' with InvalidParams, got {direct_err:?}"
+        );
+
+        let non_obj_err = action.execute(&json!("not-an-object"), true).unwrap_err();
+        assert!(
+            matches!(non_obj_err, guap_mcp::McpToolError::InvalidParams(_)),
+            "direct execute must reject non-object args on '{cmd_id}' with InvalidParams, got {non_obj_err:?}"
+        );
+    }
+
+    // 3. Concrete safety regression checks: typos in optional parameters must NOT silently
+    //    fall back to destructive/unexpected defaults.
+    let dns_typo = json!({
+        "interface": "Ethernet",
+        "server": ["9.9.9.9"],
+        "confirm_destructive": true,
+        "dry_run": true
+    });
+    let dns_err = registry.dispatch("osint.set-dns.apply", &dns_typo).unwrap_err();
+    assert_eq!(dns_err.code, JsonRpcError::INVALID_PARAMS);
+    assert!(matches!(
+        action_map["osint.set-dns.apply"].execute(&dns_typo, true),
+        Err(guap_mcp::McpToolError::InvalidParams(_))
+    ));
+
+    let wifi_typo = json!({
+        "profile_name": "CorpNet-5G",
+        "autoConnect": false,
+        "confirm_destructive": true,
+        "dry_run": true
+    });
+    let wifi_err = registry
+        .dispatch("radio.wifi-profiles.toggle-auto", &wifi_typo)
+        .unwrap_err();
+    assert_eq!(wifi_err.code, JsonRpcError::INVALID_PARAMS);
+    assert!(matches!(
+        action_map["radio.wifi-profiles.toggle-auto"].execute(&wifi_typo, true),
+        Err(guap_mcp::McpToolError::InvalidParams(_))
+    ));
+
+    let hosted_typo = json!({
+        "Force": true,
+        "confirm_destructive": true,
+        "dry_run": true
+    });
+    let hosted_err = registry.dispatch("radio.wifi-hosted.stop", &hosted_typo).unwrap_err();
+    assert_eq!(hosted_err.code, JsonRpcError::INVALID_PARAMS);
+    assert!(matches!(
+        action_map["radio.wifi-hosted.stop"].execute(&hosted_typo, true),
+        Err(guap_mcp::McpToolError::InvalidParams(_))
+    ));
+}

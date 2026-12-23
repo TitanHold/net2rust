@@ -8,6 +8,7 @@ pub mod pcapng;
 #[allow(unsafe_code)]
 pub mod wpcap;
 
+use std::io::Read as _;
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
@@ -150,9 +151,23 @@ fn load_pcap_or_pcapng_file(path: &Path) -> NetResult<CaptureResult> {
     }
 }
 
+fn is_synthetic_etl_file(path: &Path) -> std::io::Result<bool> {
+    let mut file = std::fs::File::open(path)?;
+    let mut magic = [0u8; 8];
+    let mut read = 0usize;
+    while read < magic.len() {
+        let n = file.read(&mut magic[read..])?;
+        if n == 0 {
+            break;
+        }
+        read += n;
+    }
+    Ok(etw_ndis::is_synthetic_etl(&magic[..read]))
+}
+
 fn load_etl_file(path: &Path, max_packets: Option<usize>) -> NetResult<CaptureResult> {
-    let bytes = std::fs::read(path)?;
-    if etw_ndis::is_synthetic_etl(&bytes) {
+    if is_synthetic_etl_file(path)? {
+        let bytes = std::fs::read(path)?;
         let mut packets = etw_ndis::parse_synthetic_etl(&bytes)?;
         if let Some(cap) = max_packets {
             packets.truncate(cap);
@@ -299,4 +314,62 @@ pub fn capture_with_backend(ctx: &NetContext, req: &CaptureRequest) -> NetResult
 
 pub fn capture_packets(ctx: &NetContext, req: &CaptureRequest) -> NetResult<Vec<CapturedPacket>> {
     Ok(capture_with_backend(ctx, req)?.packets)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_etl_path(label: &str) -> std::path::PathBuf {
+        let uniq = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!("net2rust_capture_{label}_{}_{}.etl", std::process::id(), uniq))
+    }
+
+    #[test]
+    fn is_synthetic_etl_file_detects_magic_and_short_files() {
+        let synth_path = temp_etl_path("magic_synth");
+        let short_path = temp_etl_path("magic_short");
+        let native_path = temp_etl_path("magic_native");
+
+        std::fs::write(&synth_path, etw_ndis::encode_synthetic_etl(&[])).unwrap();
+        std::fs::write(&short_path, b"N2R").unwrap();
+        std::fs::write(&native_path, b"NATIVETL_HEADER_BYTES").unwrap();
+
+        assert!(is_synthetic_etl_file(&synth_path).unwrap());
+        assert!(!is_synthetic_etl_file(&short_path).unwrap());
+        assert!(!is_synthetic_etl_file(&native_path).unwrap());
+
+        let _ = std::fs::remove_file(&synth_path);
+        let _ = std::fs::remove_file(&short_path);
+        let _ = std::fs::remove_file(&native_path);
+    }
+
+    #[test]
+    fn load_etl_file_loads_synthetic_and_routes_native_without_full_read() {
+        let synth_path = temp_etl_path("load_synth");
+        let native_path = temp_etl_path("load_native");
+
+        let fixture_packets = fixtures::build_default_fixture_packets(None);
+        assert!(!fixture_packets.is_empty());
+        let encoded = etw_ndis::encode_packets_as_synthetic_etl(&fixture_packets);
+        std::fs::write(&synth_path, &encoded).unwrap();
+
+        let res = load_etl_file(&synth_path, Some(2)).unwrap();
+        assert_eq!(res.backend, CaptureBackend::SyntheticEtl);
+        assert_eq!(res.packets.len(), 2);
+
+        // Non-synthetic ETL header must not be routed to synthetic parser.
+        std::fs::write(&native_path, b"NOT_SYNTHETIC_ETL_DATA").unwrap();
+        let native_res = load_etl_file(&native_path, Some(2));
+        #[cfg(not(windows))]
+        assert!(matches!(native_res, Err(NetError::NotSupported(_))));
+        #[cfg(windows)]
+        assert!(native_res.is_err());
+
+        let _ = std::fs::remove_file(&synth_path);
+        let _ = std::fs::remove_file(&native_path);
+    }
 }

@@ -802,6 +802,18 @@ fn extract_hosted_prev_fields(before_state: &Value) -> Result<(&str, Option<&str
     Ok((prev_state, prev_ssid, prev_max_peers))
 }
 
+fn validate_allowed_keys(args: &Value, allowed: &[&str]) -> Result<(), McpToolError> {
+    let obj = args
+        .as_object()
+        .ok_or_else(|| McpToolError::InvalidParams("arguments must be a JSON object".to_string()))?;
+    for key in obj.keys() {
+        if key != "dry_run" && key != "confirm_destructive" && !allowed.contains(&key.as_str()) {
+            return Err(McpToolError::InvalidParams(format!("unexpected parameter '{key}'")));
+        }
+    }
+    Ok(())
+}
+
 pub struct SetProfileOrderAction {
     backend: Arc<dyn WlanBackend>,
     rollback_store: Arc<RollbackStore>,
@@ -829,11 +841,13 @@ impl ActionCommand for SetProfileOrderAction {
                 "profile_name": { "type": "string", "description": "Saved WLAN profile name" },
                 "position": { "type": "integer", "minimum": 0, "description": "0-based priority position" }
             },
-            "required": ["profile_name", "position"]
+            "required": ["profile_name", "position"],
+            "additionalProperties": false
         })
     }
 
     fn execute(&self, args: &Value, dry_run: bool) -> Result<Value, McpToolError> {
+        validate_allowed_keys(args, &["interface_guid", "interface_name", "profile_name", "position"])?;
         let profile_name = required_nonempty_str(args, "profile_name")?;
         let position_u64 = args
             .get("position")
@@ -1012,11 +1026,13 @@ impl ActionCommand for DeleteProfileAction {
                 "interface_name": { "type": "string", "description": "Wireless interface description" },
                 "profile_name": { "type": "string", "description": "Saved WLAN profile name to delete" }
             },
-            "required": ["profile_name"]
+            "required": ["profile_name"],
+            "additionalProperties": false
         })
     }
 
     fn execute(&self, args: &Value, dry_run: bool) -> Result<Value, McpToolError> {
+        validate_allowed_keys(args, &["interface_guid", "interface_name", "profile_name"])?;
         let profile_name = required_nonempty_str(args, "profile_name")?;
         let iface_guid_arg = optional_nonempty_str(args, "interface_guid")?;
         let iface_name_arg = optional_nonempty_str(args, "interface_name")?;
@@ -1109,11 +1125,16 @@ impl ActionCommand for ToggleAutoConnectAction {
                 "profile_name": { "type": "string", "description": "Saved WLAN profile name" },
                 "auto_connect": { "type": "boolean", "description": "Explicit target mode; flips current mode if omitted" }
             },
-            "required": ["profile_name"]
+            "required": ["profile_name"],
+            "additionalProperties": false
         })
     }
 
     fn execute(&self, args: &Value, dry_run: bool) -> Result<Value, McpToolError> {
+        validate_allowed_keys(
+            args,
+            &["interface_guid", "interface_name", "profile_name", "auto_connect"],
+        )?;
         let profile_name = required_nonempty_str(args, "profile_name")?;
         let iface_guid_arg = optional_nonempty_str(args, "interface_guid")?;
         let iface_name_arg = optional_nonempty_str(args, "interface_name")?;
@@ -1342,11 +1363,13 @@ impl ActionCommand for HostedNetworkStartAction {
             "properties": {
                 "ssid": { "type": "string", "minLength": 1, "maxLength": 32, "description": "Optional SoftAP SSID (1..=32 bytes)" },
                 "max_peers": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Optional max peers (1..=100)" }
-            }
+            },
+            "additionalProperties": false
         })
     }
 
     fn execute(&self, args: &Value, dry_run: bool) -> Result<Value, McpToolError> {
+        validate_allowed_keys(args, &["ssid", "max_peers"])?;
         let ssid = optional_nonempty_str(args, "ssid")?;
         if let Some(s) = ssid
             && s.len() > 32
@@ -1550,11 +1573,13 @@ impl ActionCommand for HostedNetworkStopAction {
             "type": "object",
             "properties": {
                 "force": { "type": "boolean", "description": "Use WlanHostedNetworkForceStop instead of StopUsing" }
-            }
+            },
+            "additionalProperties": false
         })
     }
 
     fn execute(&self, args: &Value, dry_run: bool) -> Result<Value, McpToolError> {
+        validate_allowed_keys(args, &["force"])?;
         let force = match args.get("force") {
             None | Some(Value::Null) => false,
             Some(Value::Bool(b)) => *b,

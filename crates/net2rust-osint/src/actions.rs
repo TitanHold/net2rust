@@ -14,6 +14,15 @@ pub const ACTION_SET_DNS_APPLY: &str = "osint.set-dns.apply";
 pub const ACTION_NET_PROFILES_CONNECT: &str = "osint.net-profiles.connect";
 pub const ACTION_NET_PROFILES_DISCONNECT: &str = "osint.net-profiles.disconnect";
 
+fn validate_allowed_keys(obj: &serde_json::Map<String, Value>, allowed: &[&str]) -> Result<(), McpToolError> {
+    for key in obj.keys() {
+        if key != "dry_run" && key != "confirm_destructive" && !allowed.contains(&key.as_str()) {
+            return Err(McpToolError::InvalidParams(format!("unexpected parameter '{key}'")));
+        }
+    }
+    Ok(())
+}
+
 fn validate_rollback_snapshot(expected_action: &str, snapshot: &RollbackSnapshot) -> Result<(), McpToolError> {
     if snapshot.action != expected_action {
         return Err(McpToolError::InvalidParams(format!(
@@ -129,7 +138,8 @@ impl ActionCommand for SetDnsApplyAction {
                     "default": false
                 }
             },
-            "required": ["interface"]
+            "required": ["interface"],
+            "additionalProperties": false
         })
     }
 
@@ -137,6 +147,7 @@ impl ActionCommand for SetDnsApplyAction {
         let obj = args
             .as_object()
             .ok_or_else(|| McpToolError::InvalidParams("arguments must be a JSON object".into()))?;
+        validate_allowed_keys(obj, &["interface", "servers", "ipv6"])?;
         let interface = obj
             .get("interface")
             .and_then(Value::as_str)
@@ -496,7 +507,8 @@ impl ActionCommand for NetProfileToggleAction {
                     "type": "string",
                     "description": "Optional explicit adapter GUID/alias when profile has no active connection"
                 }
-            }
+            },
+            "additionalProperties": false
         })
     }
 
@@ -504,6 +516,7 @@ impl ActionCommand for NetProfileToggleAction {
         let obj = args
             .as_object()
             .ok_or_else(|| McpToolError::InvalidParams("arguments must be a JSON object".into()))?;
+        validate_allowed_keys(obj, &["profile_id", "profile_name", "interface"])?;
 
         let profile_id = match obj.get("profile_id") {
             None | Some(Value::Null) => None,
