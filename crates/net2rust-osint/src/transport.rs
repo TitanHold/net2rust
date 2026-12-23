@@ -181,6 +181,7 @@ impl RdapTransport for UreqRdapTransport {
             let mut builder = ureq::AgentBuilder::new()
                 .timeout(timeout)
                 .redirects(0)
+                .try_proxy_from_env(false)
                 .user_agent("net2rust-osint/0.1");
             if !overridden {
                 validate_rdap_referral_url(&current_url)?;
