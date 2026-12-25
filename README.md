@@ -18,7 +18,7 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 <!-- GUAP-ALPHA-START -->
 ## v1 Alpha Pre-Release & Screenshots
 
-- **Initial v1 Alpha Release (`2026.12.15-ebd9`)**: [Net2Rust v1 Alpha (2026.12.15-ebd9)](https://github.com/TitanHold/net2rust/releases/tag/2026.12.15-ebd9) *(Windows `x86_64` static CRT + Linux `x86_64`; clean-OS Windows Sandbox verified in `gate-20261215092540`)*.
+- **Initial v1 Alpha Release (`2026.12.20-e8ef`)**: [Net2Rust v1 Alpha (2026.12.20-e8ef)](https://github.com/TitanHold/net2rust/releases/tag/2026.12.20-e8ef) *(Windows `x86_64` static CRT + Linux `x86_64`; clean-OS Windows Sandbox verified in `gate-20261215092540`)*.
 
 | Native Win32 (`net2rust-win32.exe`) | Cross-Platform Iced 0.14 (`net2rust-iced`) |
 | :---: | :---: |
