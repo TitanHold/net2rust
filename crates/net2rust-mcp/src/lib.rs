@@ -63,12 +63,9 @@ pub fn build_registry_with_rollback_store(
     policy: PolicyMode,
     store: Arc<RollbackStore>,
 ) -> McpServerRegistry {
-    let mut registry = McpServerRegistry::new(policy).with_server_info("net2rust-mcp", env!("CARGO_PKG_VERSION"));
-    if let Ok(snapshots) = store.list() {
-        for snap in snapshots {
-            registry.register_issued_snapshot(snap);
-        }
-    }
+    let mut registry = McpServerRegistry::new(policy)
+        .with_server_info("net2rust-mcp", env!("CARGO_PKG_VERSION"))
+        .with_rollback_store(Arc::clone(&store));
     for provider in all_providers(ctx) {
         registry.register_table(provider);
     }

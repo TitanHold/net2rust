@@ -94,6 +94,22 @@ pub fn query_dns_records(
     Ok(out)
 }
 
+fn validate_public_dns_server(addr: SocketAddr) -> NetResult<()> {
+    if addr.port() != 53 {
+        return Err(NetError::InvalidInput(format!(
+            "SSRF refusal: osint.dns only permits DNS port 53 (got port {})",
+            addr.port()
+        )));
+    }
+    if !net2rust_core::ssrf::is_public_routable_ip(addr.ip()) {
+        return Err(NetError::InvalidInput(format!(
+            "SSRF refusal: osint.dns refuses non-public DNS server IP '{}'",
+            addr.ip()
+        )));
+    }
+    Ok(())
+}
+
 fn parse_dns_server_addr(raw: &str) -> NetResult<SocketAddr> {
     let trimmed = raw.trim();
     if let Ok(sa) = trimmed.parse::<SocketAddr>() {
@@ -338,6 +354,7 @@ impl TableProvider for DnsProvider {
                 all
             }
             ExecutionMode::Live => {
+                validate_public_dns_server(server_addr)?;
                 let mut seen_doms = HashSet::new();
                 let mut live_targets = Vec::new();
                 for t in domain_targets {
@@ -434,4 +451,31 @@ impl TableProvider for DnsProvider {
 
 pub fn provider(ctx: &NetContext) -> Arc<dyn TableProvider> {
     Arc::new(DnsProvider::new(ctx.clone()))
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn validate_public_dns_server_blocks_non_public_and_non_53_ports() {
+        for bad in [
+            "127.0.0.1:53",
+            "127.0.0.1:5353",
+            "169.254.169.254:53",
+            "10.0.0.1:53",
+            "192.168.1.1:53",
+            "[::1]:53",
+            "[64:ff9b:1::1.1.1.1]:53",
+            "1.1.1.1:8053",
+        ] {
+            let sa: SocketAddr = bad.parse().unwrap();
+            assert!(
+                validate_public_dns_server(sa).is_err(),
+                "expected SSRF refusal for {bad}"
+            );
+        }
+        assert!(validate_public_dns_server("1.1.1.1:53".parse().unwrap()).is_ok());
+        assert!(validate_public_dns_server("8.8.8.8:53".parse().unwrap()).is_ok());
+    }
 }

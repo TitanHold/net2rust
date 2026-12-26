@@ -1032,8 +1032,13 @@ fn test_rollback_dir_cli_persistence_and_stdio_reload_roundtrip() {
     assert_eq!(inproc_lines.len(), 2);
     assert_eq!(inproc_lines[0]["result"]["structuredContent"]["dry_run"], json!(true));
     assert_eq!(inproc_lines[1]["result"]["structuredContent"]["dry_run"], json!(false));
+    assert_eq!(
+        inproc_lines[1]["result"]["structuredContent"]["restore_servers"],
+        json!(["1.1.1.1", "1.0.0.1"])
+    );
 
-    // Also run subprocess #2 with --rollback-dir to exercise CLI + stdio guap/rollback end-to-end
+    // NEON-T2-01: Subprocess #2 sharing the same --rollback-dir must NOT be able to replay
+    // the already-consumed rollback receipt from disk.
     let mut child2 = Command::new(bin)
         .args(["--offline", "--allow-mutating", "--rollback-dir"])
         .arg(&dir)
@@ -1051,11 +1056,12 @@ fn test_rollback_dir_cli_persistence_and_stdio_reload_roundtrip() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(child2_lines.len(), 2);
-    assert_eq!(child2_lines[0]["result"]["isError"], json!(false));
-    assert_eq!(child2_lines[1]["result"]["isError"], json!(false));
-    assert_eq!(
-        child2_lines[1]["result"]["structuredContent"]["restore_servers"],
-        json!(["1.1.1.1", "1.0.0.1"])
+    // dry_run=true only previews without consuming; live rollback replay MUST fail with error.
+    assert_eq!(child2_lines[0]["result"]["structuredContent"]["dry_run"], json!(true));
+    assert!(
+        child2_lines[1].get("error").is_some(),
+        "replayed live rollback after consumption must fail: {:?}",
+        child2_lines[1]
     );
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -1157,4 +1163,86 @@ fn test_all_13_mutating_actions_reject_unknown_parameters() {
         action_map["radio.wifi-hosted.stop"].execute(&hosted_typo, true),
         Err(guap_mcp::McpToolError::InvalidParams(_))
     ));
+}
+
+#[test]
+fn test_rollback_store_is_wired_and_prevents_cross_restart_replay() {
+    let dir_path = std::env::temp_dir().join(format!(
+        "net2rust_rb_replay_test_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir_path).unwrap();
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(dir_path.clone());
+    let store1 = Arc::new(RollbackStore::with_dir(&dir_path).unwrap());
+    let ctx = NetContext::offline(OfflineConfig::default());
+    let reg1 = build_registry_with_rollback_store(&ctx, PolicyMode::AllowMutating, Arc::clone(&store1));
+
+    let res = reg1
+        .dispatch(
+            "osint.set-dns.apply",
+            &json!({
+                "interface": "Ethernet",
+                "servers": ["1.1.1.1"],
+                "ipv6": false,
+                "confirm_destructive": true,
+                "dry_run": false
+            }),
+        )
+        .unwrap();
+    let snap_id = res["rollback_snapshot"]["snapshot_id"].as_str().unwrap().to_string();
+    assert!(store1.get(&snap_id).unwrap().is_some());
+
+    // Simulate server restart sharing the same --rollback-dir.
+    let store2 = Arc::new(RollbackStore::with_dir(&dir_path).unwrap());
+    let reg2 = build_registry_with_rollback_store(&ctx, PolicyMode::AllowMutating, Arc::clone(&store2));
+    let rb_resp = reg2
+        .handle_jsonrpc_request(&json!({
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "guap/rollback",
+            "params": {
+                "snapshot": res["rollback_snapshot"],
+                "confirm_destructive": true,
+                "dry_run": false
+            }
+        }))
+        .unwrap();
+    assert!(
+        rb_resp.get("result").is_some(),
+        "first rollback after restart should succeed: {rb_resp}"
+    );
+    assert!(
+        store2.get(&snap_id).unwrap().is_none(),
+        "consumed receipt must be deleted from disk"
+    );
+
+    // Second restart must reject replay of the consumed snapshot.
+    let store3 = Arc::new(RollbackStore::with_dir(&dir_path).unwrap());
+    let reg3 = build_registry_with_rollback_store(&ctx, PolicyMode::AllowMutating, Arc::clone(&store3));
+    let replay_resp = reg3
+        .handle_jsonrpc_request(&json!({
+            "jsonrpc": "2.0",
+            "id": 100,
+            "method": "guap/rollback",
+            "params": {
+                "snapshot": res["rollback_snapshot"],
+                "confirm_destructive": true,
+                "dry_run": false
+            }
+        }))
+        .unwrap();
+    assert!(
+        replay_resp.get("error").is_some(),
+        "replayed rollback after restart must fail: {replay_resp}"
+    );
 }
