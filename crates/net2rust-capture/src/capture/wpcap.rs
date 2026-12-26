@@ -420,9 +420,24 @@ pub fn capture_live(req: &CaptureRequest, timeout: Duration) -> NetResult<Vec<Ca
         // SAFETY: Valid activated handle and output pointers.
         let rc = unsafe { (lib.pcap_next_ex)(handle.ptr, &mut pkt_hdr, &mut pkt_data) };
         match rc {
-            1 if !pkt_hdr.is_null() && !pkt_data.is_null() => {
-                // SAFETY: `pcap_next_ex == 1` guarantees valid header and `caplen` data bytes until next call.
-                let hdr = unsafe { &*pkt_hdr };
+            1 => {
+                if pkt_hdr.is_null() || pkt_data.is_null() {
+                    return Err(NetError::ParseError(
+                        "pcap_next_ex returned null packet header or data pointer".to_string(),
+                    ));
+                }
+                if !pkt_hdr.is_aligned() {
+                    return Err(NetError::ParseError(
+                        "pcap_next_ex returned unaligned packet header pointer".to_string(),
+                    ));
+                }
+                // SAFETY: `pcap_next_ex == 1` guarantees a valid `PcapPkthdr` and `caplen` data bytes
+                // until the next call on `handle.ptr`; `pkt_hdr` was checked non-null and aligned.
+                let Some(hdr) = (unsafe { pkt_hdr.as_ref() }) else {
+                    return Err(NetError::ParseError(
+                        "pcap_next_ex returned null packet header pointer".to_string(),
+                    ));
+                };
                 let cap_len = hdr.caplen as usize;
                 if cap_len > super::MAX_CAPTURE_PACKET_BYTES {
                     return Err(NetError::ParseError(format!(
