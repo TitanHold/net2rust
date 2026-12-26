@@ -126,7 +126,14 @@ fn parse_idb_options(opts: &[u8], endian: Endianness, iface: &mut PcapngInterfac
     Ok(())
 }
 
+/// Upper bound on Interface Description Blocks per PCAPNG section.
+pub const MAX_PCAPNG_INTERFACES_PER_SECTION: usize = 4_096;
+
 pub fn parse_pcapng(data: &[u8]) -> NetResult<Vec<CapturedPacket>> {
+    parse_pcapng_with_limit(data, None)
+}
+
+pub fn parse_pcapng_with_limit(data: &[u8], max_packets: Option<usize>) -> NetResult<Vec<CapturedPacket>> {
     if data.len() < 28 {
         return Err(NetError::ParseError(format!(
             "truncated pcapng stream: expected at least 28 bytes, got {}",
@@ -141,6 +148,11 @@ pub fn parse_pcapng(data: &[u8]) -> NetResult<Vec<CapturedPacket>> {
     let mut packet_no = 1u64;
 
     while offset < data.len() {
+        if let Some(limit) = max_packets
+            && packets.len() >= limit
+        {
+            break;
+        }
         let remaining = data.len() - offset;
         if remaining < 12 {
             return Err(NetError::ParseError(format!(
@@ -226,6 +238,11 @@ pub fn parse_pcapng(data: &[u8]) -> NetResult<Vec<CapturedPacket>> {
                 };
                 if body.len() > 8 {
                     parse_idb_options(&body[8..], active_endian, &mut iface)?;
+                }
+                if interfaces.len() >= MAX_PCAPNG_INTERFACES_PER_SECTION {
+                    return Err(NetError::ParseError(format!(
+                        "pcapng section exceeded MAX_PCAPNG_INTERFACES_PER_SECTION ({MAX_PCAPNG_INTERFACES_PER_SECTION})"
+                    )));
                 }
                 interfaces.push(iface);
             }

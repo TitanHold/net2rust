@@ -74,12 +74,22 @@ fn is_public_ipv6(v6: Ipv6Addr) -> bool {
         );
         return is_public_ipv4(embedded);
     }
-    // Teredo (2001:0000::/32) and ORCHID / ORCHIDv2 (2001:0010::/28, 2001:0020::/28)
-    if segs[0] == 0x2001 && (segs[1] == 0x0000 || (segs[1] & 0xfff0) == 0x0010 || (segs[1] & 0xfff0) == 0x0020) {
+    // Teredo (2001:0000::/32), benchmarking (2001:0002::/48, RFC 5180), and
+    // ORCHID / ORCHIDv2 (2001:0010::/28, 2001:0020::/28)
+    if segs[0] == 0x2001
+        && (segs[1] == 0x0000
+            || (segs[1] == 0x0002 && segs[2] == 0x0000)
+            || (segs[1] & 0xfff0) == 0x0010
+            || (segs[1] & 0xfff0) == 0x0020)
+    {
         return false;
     }
-    // NAT64 well-known (64:ff9b::/96) and local-use (64:ff9b:1::/48)
-    if segs[0] == 0x0064 && segs[1] == 0xff9b && (segs[2..6] == [0, 0, 0, 0] || segs[2] == 0x0001) {
+    // NAT64 local-use prefix (64:ff9b:1::/48, RFC 8215) is private/enterprise-scoped.
+    if segs[0] == 0x0064 && segs[1] == 0xff9b && segs[2] == 0x0001 {
+        return false;
+    }
+    // NAT64 well-known prefix (64:ff9b::/96, RFC 6052) embeds IPv4 in bits 96..127 (segs[6..8]).
+    if segs[0] == 0x0064 && segs[1] == 0xff9b && segs[2..6] == [0, 0, 0, 0] {
         let embedded = Ipv4Addr::new(
             (segs[6] >> 8) as u8,
             (segs[6] & 0xff) as u8,
@@ -317,4 +327,28 @@ pub fn resolve_redirect_url(current_url: &str, location: &str, label: &str) -> N
         None => "/",
     };
     Ok(format!("{origin}{base_dir}{loc}"))
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn blocks_rfc8215_nat64_local_use_and_rfc5180_benchmarking() {
+        // RFC 8215 local-use NAT64 64:ff9b:1::/48 must always be blocked even with public trailing bits.
+        let local_nat64_bypass: IpAddr = "64:ff9b:1:a9fe:00a9:fe00:0101:0101".parse().unwrap();
+        assert!(!is_public_routable_ip(local_nat64_bypass));
+        let local_nat64_public: IpAddr = "64:ff9b:1::1.1.1.1".parse().unwrap();
+        assert!(!is_public_routable_ip(local_nat64_public));
+
+        // RFC 6052 well-known NAT64 64:ff9b::/96 checks embedded IPv4 in segs[6..8].
+        let wk_nat64_private: IpAddr = "64:ff9b::169.254.169.254".parse().unwrap();
+        assert!(!is_public_routable_ip(wk_nat64_private));
+        let wk_nat64_public: IpAddr = "64:ff9b::1.1.1.1".parse().unwrap();
+        assert!(is_public_routable_ip(wk_nat64_public));
+
+        // RFC 5180 benchmarking 2001:2::/48 must be blocked.
+        let bench: IpAddr = "2001:2::1".parse().unwrap();
+        assert!(!is_public_routable_ip(bench));
+    }
 }

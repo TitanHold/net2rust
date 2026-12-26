@@ -117,7 +117,24 @@ pub trait PacketSource {
     fn read_packets(&mut self, max_packets: Option<usize>) -> NetResult<Vec<CapturedPacket>>;
 }
 
-fn load_pcap_or_pcapng_file(path: &Path) -> NetResult<CaptureResult> {
+/// Maximum offline `.pcap` / `.pcapng` capture file size read into memory (256 MiB).
+pub const MAX_OFFLINE_CAPTURE_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
+fn load_pcap_or_pcapng_file(path: &Path, max_packets: Option<usize>) -> NetResult<CaptureResult> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(NetError::InvalidInput(format!(
+            "refusing symlink or non-regular capture file '{}'",
+            path.display()
+        )));
+    }
+    if meta.len() > MAX_OFFLINE_CAPTURE_FILE_BYTES {
+        return Err(NetError::InvalidInput(format!(
+            "capture file '{}' ({} bytes) exceeds MAX_OFFLINE_CAPTURE_FILE_BYTES ({MAX_OFFLINE_CAPTURE_FILE_BYTES})",
+            path.display(),
+            meta.len()
+        )));
+    }
     let bytes = std::fs::read(path)?;
     if bytes.len() < 4 {
         return Err(NetError::ParseError(format!(
@@ -128,13 +145,13 @@ fn load_pcap_or_pcapng_file(path: &Path) -> NetResult<CaptureResult> {
     }
     let magic = [bytes[0], bytes[1], bytes[2], bytes[3]];
     if pcapng::is_pcapng_magic(magic) {
-        let packets = pcapng::parse_pcapng(&bytes)?;
+        let packets = pcapng::parse_pcapng_with_limit(&bytes, max_packets)?;
         Ok(CaptureResult {
             backend: CaptureBackend::PcapngFile,
             packets,
         })
     } else if pcap::is_pcap_magic(magic) {
-        let (_hdr, packets) = pcap::parse_pcap(&bytes)?;
+        let (_hdr, packets) = pcap::parse_pcap_with_limit(&bytes, max_packets)?;
         Ok(CaptureResult {
             backend: CaptureBackend::PcapFile,
             packets,
@@ -211,7 +228,7 @@ fn load_from_fixture_dir(dir: &Path, cfg: &OfflineConfig, max_packets: Option<us
             if name.ends_with(".etl") {
                 return load_etl_file(&candidate, max_packets);
             }
-            return load_pcap_or_pcapng_file(&candidate);
+            return load_pcap_or_pcapng_file(&candidate, max_packets);
         }
     }
 
@@ -223,7 +240,7 @@ fn load_from_fixture_dir(dir: &Path, cfg: &OfflineConfig, max_packets: Option<us
 
 fn acquire_offline(cfg: &OfflineConfig, req: &CaptureRequest) -> NetResult<CaptureResult> {
     let mut res = if let Some(ref pcap_path) = cfg.pcap_path {
-        load_pcap_or_pcapng_file(pcap_path)?
+        load_pcap_or_pcapng_file(pcap_path, req.max_packets)?
     } else if let Some(ref etl_path) = cfg.etl_path {
         load_etl_file(etl_path, req.max_packets)?
     } else if let Some(ref fixture_dir) = cfg.fixture_dir {

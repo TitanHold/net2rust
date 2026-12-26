@@ -86,6 +86,13 @@ fn convert_pcap_timestamp(ts_sec: u32, ts_subsec: u32, scale: TimestampScale) ->
 }
 
 pub fn parse_pcap(data: &[u8]) -> NetResult<(PcapGlobalHeader, Vec<CapturedPacket>)> {
+    parse_pcap_with_limit(data, None)
+}
+
+pub fn parse_pcap_with_limit(
+    data: &[u8],
+    max_packets: Option<usize>,
+) -> NetResult<(PcapGlobalHeader, Vec<CapturedPacket>)> {
     if data.len() < 24 {
         return Err(NetError::ParseError(format!(
             "truncated pcap global header: expected 24 bytes, got {}",
@@ -135,6 +142,11 @@ pub fn parse_pcap(data: &[u8]) -> NetResult<(PcapGlobalHeader, Vec<CapturedPacke
     let mut packet_no = 1u64;
 
     while (cur.position() as usize) < data.len() {
+        if let Some(limit) = max_packets
+            && packets.len() >= limit
+        {
+            break;
+        }
         let pos = cur.position() as usize;
         if data.len() - pos < 16 {
             return Err(NetError::ParseError(format!(

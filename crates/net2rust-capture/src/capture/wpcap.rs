@@ -82,23 +82,46 @@ unsafe impl Send for WpcapLibrary {}
 // SAFETY: Resolved function pointers inside `wpcap.dll` are safe to share across threads.
 unsafe impl Sync for WpcapLibrary {}
 
+#[cfg(windows)]
+fn resolve_windows_system32_dir() -> NetResult<PathBuf> {
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buf = vec![0u16; 260];
+    // SAFETY: `buf` is a writable UTF-16 buffer of `buf.len()` elements.
+    let len = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+    if len == 0 {
+        return Err(NetError::DriverUnavailable(
+            "GetSystemDirectoryW failed while locating System32 for wpcap.dll".to_string(),
+        ));
+    }
+    if len > buf.len() {
+        buf.resize(len + 1, 0);
+        // SAFETY: `buf` has been resized to accommodate the required UTF-16 length plus NUL.
+        let len2 = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+        if len2 == 0 || len2 >= buf.len() {
+            return Err(NetError::DriverUnavailable(
+                "GetSystemDirectoryW failed on retry while locating System32 for wpcap.dll".to_string(),
+            ));
+        }
+        return Ok(PathBuf::from(String::from_utf16_lossy(&buf[..len2])));
+    }
+    Ok(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+}
+
 fn load_wpcap_library_handle() -> NetResult<Library> {
     #[cfg(windows)]
     {
         const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x0000_0100;
         const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
 
-        let sys_root = std::env::var_os("SystemRoot")
-            .or_else(|| std::env::var_os("WINDIR"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-        let npcap_path = sys_root.join(r"System32\Npcap\wpcap.dll");
-        let system32_path = sys_root.join(r"System32\wpcap.dll");
+        let sys32 = resolve_windows_system32_dir()?;
+        let npcap_path = sys32.join(r"Npcap\wpcap.dll");
+        let system32_path = sys32.join("wpcap.dll");
 
         let mut last_err = None;
         if npcap_path.exists() {
-            // SAFETY: Loading Npcap's wpcap.dll from explicit %SystemRoot%\System32\Npcap with
-            // System32 + DLL load dir flags avoids CWD/PATH DLL search-order hijacking (CWE-427).
+            // SAFETY: Loading Npcap's wpcap.dll from the OS-verified System32\Npcap directory
+            // (resolved via GetSystemDirectoryW, never mutable SystemRoot/WINDIR env vars) with
+            // System32 + DLL load dir flags avoids CWD/PATH/env DLL search-order hijacking (CWE-427).
             match unsafe {
                 libloading::os::windows::Library::load_with_flags(
                     &npcap_path,
@@ -111,8 +134,8 @@ fn load_wpcap_library_handle() -> NetResult<Library> {
         }
 
         if system32_path.exists() {
-            // SAFETY: Loading wpcap.dll from explicit %SystemRoot%\System32 with System32-restricted
-            // search flags avoids CWD/PATH DLL search-order hijacking (CWE-427).
+            // SAFETY: Loading wpcap.dll from the OS-verified System32 directory with
+            // System32-restricted search flags avoids CWD/PATH/env DLL search-order hijacking (CWE-427).
             match unsafe {
                 libloading::os::windows::Library::load_with_flags(&system32_path, LOAD_LIBRARY_SEARCH_SYSTEM32)
             } {
@@ -401,6 +424,12 @@ pub fn capture_live(req: &CaptureRequest, timeout: Duration) -> NetResult<Vec<Ca
                 // SAFETY: `pcap_next_ex == 1` guarantees valid header and `caplen` data bytes until next call.
                 let hdr = unsafe { &*pkt_hdr };
                 let cap_len = hdr.caplen as usize;
+                if cap_len > super::MAX_CAPTURE_PACKET_BYTES {
+                    return Err(NetError::ParseError(format!(
+                        "live capture packet caplen {cap_len} exceeds MAX_CAPTURE_PACKET_BYTES ({})",
+                        super::MAX_CAPTURE_PACKET_BYTES
+                    )));
+                }
                 // SAFETY: `pkt_data` is non-null and valid for `cap_len` bytes until the next call on `handle.ptr`.
                 let data = unsafe { std::slice::from_raw_parts(pkt_data, cap_len) }.to_vec();
                 let ts = pcap_timestamp(hdr.ts.tv_sec, hdr.ts.tv_usec);
