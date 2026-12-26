@@ -82,35 +82,29 @@ unsafe impl Send for WpcapLibrary {}
 // SAFETY: Resolved function pointers inside `wpcap.dll` are safe to share across threads.
 unsafe impl Sync for WpcapLibrary {}
 
+#[cfg(windows)]
 fn resolve_windows_system32_dir() -> NetResult<PathBuf> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
-        let mut buf = vec![0u16; 260];
-        // SAFETY: `buf` is a writable UTF-16 buffer of `buf.len()` elements.
-        let len = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
-        if len == 0 {
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buf = vec![0u16; 260];
+    // SAFETY: `buf` is a writable UTF-16 buffer of `buf.len()` elements.
+    let len = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+    if len == 0 {
+        return Err(NetError::DriverUnavailable(
+            "GetSystemDirectoryW failed while locating System32 for wpcap.dll".to_string(),
+        ));
+    }
+    if len > buf.len() {
+        buf.resize(len + 1, 0);
+        // SAFETY: `buf` has been resized to accommodate the required UTF-16 length plus NUL.
+        let len2 = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+        if len2 == 0 || len2 >= buf.len() {
             return Err(NetError::DriverUnavailable(
-                "GetSystemDirectoryW failed while locating System32 for wpcap.dll".to_string(),
+                "GetSystemDirectoryW failed on retry while locating System32 for wpcap.dll".to_string(),
             ));
         }
-        if len > buf.len() {
-            buf.resize(len + 1, 0);
-            // SAFETY: `buf` has been resized to accommodate the required UTF-16 length plus NUL.
-            let len2 = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
-            if len2 == 0 || len2 >= buf.len() {
-                return Err(NetError::DriverUnavailable(
-                    "GetSystemDirectoryW failed on retry while locating System32 for wpcap.dll".to_string(),
-                ));
-            }
-            return Ok(PathBuf::from(String::from_utf16_lossy(&buf[..len2])));
-        }
-        Ok(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+        return Ok(PathBuf::from(String::from_utf16_lossy(&buf[..len2])));
     }
-    #[cfg(not(windows))]
-    {
-        Err(NetError::DriverUnavailable("not on Windows".to_string()))
-    }
+    Ok(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
 }
 
 fn load_wpcap_library_handle() -> NetResult<Library> {
