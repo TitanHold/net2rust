@@ -27,6 +27,7 @@ The workspace is organized into 11 modular crates under `crates/`:
    cargo check --workspace --all-targets
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
+   cargo deny --locked check advisories bans licenses sources
    ```
 4. Open a Pull Request with clear commit messages and deterministic offline tests.
 
