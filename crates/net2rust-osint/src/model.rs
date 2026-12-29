@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::fs;
 use std::path::Path;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -580,7 +579,7 @@ pub fn load_fixture_lines(cfg: &OfflineConfig, filename: &str) -> NetResult<Opti
     if !path.exists() {
         return Ok(None);
     }
-    let text = fs::read_to_string(&path)?;
+    let text = net2rust_core::read_regular_text_bounded(&path, net2rust_core::MAX_FIXTURE_FILE_BYTES, "fixture file")?;
     let lines = text
         .lines()
         .map(str::trim)
@@ -603,7 +602,7 @@ pub fn load_fixture_json<T: DeserializeOwned>(cfg: &OfflineConfig, filename: &st
 }
 
 pub fn read_json_file<T: DeserializeOwned>(path: &Path) -> NetResult<T> {
-    let text = fs::read_to_string(path)?;
+    let text = net2rust_core::read_regular_text_bounded(path, net2rust_core::MAX_FIXTURE_FILE_BYTES, "JSON file")?;
     serde_json::from_str(&text)
         .map_err(|e| NetError::ParseError(format!("failed to parse JSON '{}': {e}", path.display())))
 }

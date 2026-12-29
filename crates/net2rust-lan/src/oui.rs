@@ -288,7 +288,7 @@ impl OuiDatabase {
     }
 
     pub fn from_file(path: &Path) -> NetResult<Self> {
-        let content = std::fs::read_to_string(path)?;
+        let content = net2rust_core::read_regular_text_bounded(path, net2rust_core::MAX_DB_FILE_BYTES, "OUI DB file")?;
         Self::from_csv_str(&content)
     }
 

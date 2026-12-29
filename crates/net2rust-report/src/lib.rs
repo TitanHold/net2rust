@@ -24,7 +24,7 @@ mod tests;
 
 pub use custody::{
     CustodyManifestBuilder, export_table_formats, format_file_extension, render_report, verify_custody_manifest,
-    verify_custody_manifest_file, write_single_report_with_custody,
+    verify_custody_manifest_file, write_bytes_atomic_no_symlink, write_single_report_with_custody,
 };
 pub use guap_export::{
     CustodyLeaf, CustodyManifest, ExportError, ExportFormat, ExportOptions, build_custody_manifest,

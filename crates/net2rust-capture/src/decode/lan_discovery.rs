@@ -37,7 +37,9 @@ pub fn load_oui_overrides(path: Option<&Path>) -> HashMap<[u8; 3], String> {
     let Some(p) = path else {
         return map;
     };
-    let Ok(content) = std::fs::read_to_string(p) else {
+    let Ok(content) =
+        net2rust_core::read_regular_text_bounded(p, net2rust_core::MAX_DB_FILE_BYTES, "OUI override file")
+    else {
         return map;
     };
     for line in content.lines() {

@@ -27,7 +27,7 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 
 **`net2rust`** is a memory-safe, credential-free 55-tool network diagnostics, packet telemetry, LAN discovery, OSINT, and Wi-Fi/Bluetooth suite written in Rust (Edition 2024, MSRV `1.92`) on top of [`guap-kit`](https://github.com/TitanHold/guap-kit):
 1. **`net2rust-win32`** (**WinSafe `0.0.29`**) — Native zero-GPU Win32 Common Controls console (`LVS_OWNERDATA` virtual grid, ComCtl v6, Per-Monitor DPI v2).
-2. **`net2rust-iced`** (**Iced `0.14`**) — Cross-platform retained-mode GUI (`wgpu` + `tiny-skia` CPU fallback).
+2. **`net2rust-iced`** (**Iced `0.14`**) — Cross-platform retained-mode GUI (pure-Rust `tiny-skia` CPU renderer).
 3. **`net2rust`** — Unified CLI exposing all 55 subcommands, `--offline` fixture/PCAP/PCAPNG/ETL playback, `GuapQuery` filter/sort, and `guap-export` Merkle custody reports.
 4. **`net2rust-mcp`** — Policy-gated JSON-RPC 2.0 (`2024-11-05`) `stdio` MCP server exposing **68 tools** (**55** read-only `TableProvider`s + **13** mutating `ActionCommand`s), enforcing `-32003` policy gates ahead of `-32602` JSON Schema validation, advertising `capabilities.experimental.guapRollback = true`, and wiring **9** compensating `guap/rollback` handlers (**4** irreversible actions fail closed) with `--rollback-dir <PATH>` persistence.
 

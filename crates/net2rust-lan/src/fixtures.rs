@@ -26,8 +26,12 @@ fn try_load_override<T: DeserializeOwned>(ctx: &NetContext, tool_id: &str) -> Ne
     };
     let sub = tool_id.strip_prefix("lan.").unwrap_or(tool_id);
     for candidate in [dir.join(format!("{tool_id}.json")), dir.join(format!("{sub}.json"))] {
-        if candidate.is_file() {
-            let text = std::fs::read_to_string(&candidate)?;
+        if net2rust_core::is_regular_non_symlink_file(&candidate) {
+            let text = net2rust_core::read_regular_text_bounded(
+                &candidate,
+                net2rust_core::MAX_FIXTURE_FILE_BYTES,
+                "fixture file",
+            )?;
             let parsed: Vec<T> = serde_json::from_str(&text)
                 .map_err(|e| NetError::ParseError(format!("invalid fixture {}: {e}", candidate.display())))?;
             return Ok(Some(parsed));

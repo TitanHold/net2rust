@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -111,7 +110,7 @@ impl OfflineOuiDb {
     /// - 5-col format: `prefix,vendor_name,address,country,block`
     /// - IEEE official 4-col format: `Registry,Assignment,Organization Name,Organization Address`
     pub fn merge_csv_file(&mut self, path: &Path) -> NetResult<usize> {
-        let content = fs::read_to_string(path)
+        let content = net2rust_core::read_regular_text_bounded(path, net2rust_core::MAX_DB_FILE_BYTES, "OUI CSV")
             .map_err(|e| NetError::InvalidInput(format!("failed to read OUI CSV '{}': {e}", path.display())))?;
         self.merge_csv_str(&content)
     }

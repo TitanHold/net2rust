@@ -897,7 +897,6 @@ fn run_export(cli: &Cli, ctx: &NetContext, args: &ExportArgs) -> anyhow::Result<
     let opts = ReportOptions::default();
 
     let out_dir = cli.out.clone().unwrap_or_else(|| PathBuf::from("net2rust-export"));
-    std::fs::create_dir_all(&out_dir)?;
 
     let mut builder = CustodyManifestBuilder::new("net2rust.export", env!("CARGO_PKG_VERSION"));
     let mut exported_count = 0usize;
@@ -921,7 +920,7 @@ fn run_export(cli: &Cli, ctx: &NetContext, args: &ExportArgs) -> anyhow::Result<
         let ext = format_file_extension(fmt);
         let file_name = format!("{}.{}", desc.id.replace('.', "_"), ext);
         let file_path = out_dir.join(file_name);
-        std::fs::write(&file_path, &bytes)?;
+        net2rust_report::write_bytes_atomic_no_symlink(&file_path, &bytes)?;
         builder.add_artifact(&file_path, &bytes);
         exported_count += 1;
     }

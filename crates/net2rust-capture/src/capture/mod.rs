@@ -121,21 +121,7 @@ pub trait PacketSource {
 pub const MAX_OFFLINE_CAPTURE_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 fn load_pcap_or_pcapng_file(path: &Path, max_packets: Option<usize>) -> NetResult<CaptureResult> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-        return Err(NetError::InvalidInput(format!(
-            "refusing symlink or non-regular capture file '{}'",
-            path.display()
-        )));
-    }
-    if meta.len() > MAX_OFFLINE_CAPTURE_FILE_BYTES {
-        return Err(NetError::InvalidInput(format!(
-            "capture file '{}' ({} bytes) exceeds MAX_OFFLINE_CAPTURE_FILE_BYTES ({MAX_OFFLINE_CAPTURE_FILE_BYTES})",
-            path.display(),
-            meta.len()
-        )));
-    }
-    let bytes = std::fs::read(path)?;
+    let bytes = net2rust_core::read_regular_file_bounded(path, MAX_OFFLINE_CAPTURE_FILE_BYTES, "capture file")?;
     if bytes.len() < 4 {
         return Err(NetError::ParseError(format!(
             "capture file '{}' is too short ({} bytes)",
@@ -169,6 +155,15 @@ fn load_pcap_or_pcapng_file(path: &Path, max_packets: Option<usize>) -> NetResul
 }
 
 fn is_synthetic_etl_file(path: &Path) -> std::io::Result<bool> {
+    if !net2rust_core::is_regular_non_symlink_file(path) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "refusing symlink, reparse point, or non-regular ETL file '{}'",
+                path.display()
+            ),
+        ));
+    }
     let mut file = std::fs::File::open(path)?;
     let mut magic = [0u8; 8];
     let mut read = 0usize;
@@ -184,7 +179,7 @@ fn is_synthetic_etl_file(path: &Path) -> std::io::Result<bool> {
 
 fn load_etl_file(path: &Path, max_packets: Option<usize>) -> NetResult<CaptureResult> {
     if is_synthetic_etl_file(path)? {
-        let bytes = std::fs::read(path)?;
+        let bytes = net2rust_core::read_regular_file_bounded(path, MAX_OFFLINE_CAPTURE_FILE_BYTES, "ETL file")?;
         let mut packets = etw_ndis::parse_synthetic_etl(&bytes)?;
         if let Some(cap) = max_packets {
             packets.truncate(cap);
@@ -224,7 +219,7 @@ fn load_from_fixture_dir(dir: &Path, cfg: &OfflineConfig, max_packets: Option<us
 
     for name in candidates {
         let candidate = dir.join(&name);
-        if candidate.is_file() {
+        if net2rust_core::is_regular_non_symlink_file(&candidate) {
             if name.ends_with(".etl") {
                 return load_etl_file(&candidate, max_packets);
             }

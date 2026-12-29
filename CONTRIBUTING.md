@@ -23,7 +23,7 @@ The workspace is organized into 11 modular crates under `crates/`:
 2. Ensure you have Rust `1.92+` installed (`rustup update stable`).
 3. Run checks, formatting, linter, and tests:
    ```powershell
-   cargo fmt --all -- --check
+   cargo fmt --check
    cargo check --workspace --all-targets
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
