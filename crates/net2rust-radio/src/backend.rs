@@ -345,7 +345,11 @@ impl OfflineMockRadioBackend {
         if let Some(dir) = &config.fixture_dir {
             let candidate = dir.join("radio_fixtures.json");
             if candidate.exists()
-                && let Ok(raw) = std::fs::read_to_string(&candidate)
+                && let Ok(raw) = net2rust_core::read_regular_text_bounded(
+                    &candidate,
+                    net2rust_core::MAX_FIXTURE_FILE_BYTES,
+                    "radio fixtures",
+                )
                 && let Ok(loaded) = serde_json::from_str::<OfflineRadioFixtures>(&raw)
             {
                 fixtures = loaded;

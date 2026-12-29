@@ -2,6 +2,7 @@
 
 pub mod context;
 pub mod error;
+pub mod fs_guard;
 pub mod net_primitives;
 pub mod packet;
 pub mod r4;
@@ -10,6 +11,10 @@ pub mod types;
 
 pub use context::{ExecutionMode, NetContext, OfflineConfig};
 pub use error::{NetError, NetResult};
+pub use fs_guard::{
+    MAX_DB_FILE_BYTES, MAX_FIXTURE_FILE_BYTES, is_regular_non_symlink_file, is_windows_reparse_point,
+    read_regular_file_bounded, read_regular_text_bounded,
+};
 pub use net_primitives::{CidrV4, CidrV6, MacAddr};
 pub use packet::{
     ETHERTYPE_ARP, ETHERTYPE_IPV4, ETHERTYPE_IPV6, ETHERTYPE_QINQ, ETHERTYPE_VLAN_8021Q, EthernetHeader, IP_PROTO_ICMP,

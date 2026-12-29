@@ -57,7 +57,8 @@ impl CustodyManifestBuilder {
     }
 
     pub fn add_existing_file(&mut self, path: &Path) -> Result<&mut Self, ReportError> {
-        let bytes = fs::read(path)?;
+        check_no_symlink_components(path)?;
+        let bytes = net2rust_core::read_regular_file_bounded(path, MAX_CUSTODY_ARTIFACT_BYTES, "custody artifact")?;
         self.add_artifact(path, &bytes);
         Ok(self)
     }
@@ -70,20 +71,6 @@ impl CustodyManifestBuilder {
         let manifest = self.build();
         write_custody_manifest_json(&manifest, path)?;
         Ok(manifest)
-    }
-}
-
-fn is_windows_reparse_point(meta: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = meta;
-        false
     }
 }
 
@@ -101,7 +88,7 @@ fn check_no_symlink_components(path: &Path) -> Result<(), ReportError> {
             }
             std::path::Component::Normal(_) => match fs::symlink_metadata(&prefix) {
                 Ok(meta) => {
-                    if meta.file_type().is_symlink() || is_windows_reparse_point(&meta) {
+                    if meta.file_type().is_symlink() || net2rust_core::is_windows_reparse_point(&meta) {
                         #[cfg(target_os = "macos")]
                         if matches!(prefix.as_os_str().to_str(), Some("/var" | "/tmp" | "/etc")) {
                             continue;
@@ -120,7 +107,10 @@ fn check_no_symlink_components(path: &Path) -> Result<(), ReportError> {
     Ok(())
 }
 
-fn write_bytes_atomic_no_symlink(path: &Path, bytes: &[u8]) -> Result<(), ReportError> {
+pub(crate) const MAX_CUSTODY_ARTIFACT_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const MAX_CUSTODY_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
+
+pub fn write_bytes_atomic_no_symlink(path: &Path, bytes: &[u8]) -> Result<(), ReportError> {
     use std::io::Write as _;
 
     check_no_symlink_components(path)?;
@@ -284,7 +274,9 @@ pub fn verify_custody_manifest(manifest: &CustodyManifest) -> Result<(), ReportE
             )));
         }
         let path = Path::new(&leaf.path);
-        let bytes = fs::read(path)
+        check_no_symlink_components(path)
+            .map_err(|e| ReportError::CustodyVerificationFailed(format!("unsafe leaf path '{}': {e}", leaf.path)))?;
+        let bytes = net2rust_core::read_regular_file_bounded(path, MAX_CUSTODY_ARTIFACT_BYTES, "custody leaf")
             .map_err(|e| ReportError::CustodyVerificationFailed(format!("failed to read leaf '{}': {e}", leaf.path)))?;
         let actual_size = bytes.len() as u64;
         if actual_size != leaf.size_bytes {
@@ -339,7 +331,8 @@ pub fn verify_custody_manifest(manifest: &CustodyManifest) -> Result<(), ReportE
 }
 
 pub fn verify_custody_manifest_file(path: &Path) -> Result<CustodyManifest, ReportError> {
-    let raw = fs::read(path)?;
+    check_no_symlink_components(path)?;
+    let raw = net2rust_core::read_regular_file_bounded(path, MAX_CUSTODY_MANIFEST_BYTES, "custody manifest")?;
     let manifest: CustodyManifest = serde_json::from_slice(&raw)?;
     verify_custody_manifest(&manifest)?;
     Ok(manifest)

@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -91,7 +90,7 @@ fn find_fixture_file(cfg: &OfflineConfig, filename: &str) -> Option<PathBuf> {
 }
 
 fn read_json_fixture<T: DeserializeOwned>(path: &Path) -> NetResult<T> {
-    let text = fs::read_to_string(path)?;
+    let text = net2rust_core::read_regular_text_bounded(path, net2rust_core::MAX_FIXTURE_FILE_BYTES, "fixture file")?;
     serde_json::from_str(&text)
         .map_err(|e| NetError::ParseError(format!("invalid JSON fixture {}: {e}", path.display())))
 }
@@ -116,7 +115,7 @@ fn read_etl_or_json_records(path: &Path, expected_provider: &str) -> NetResult<V
         }
     }
 
-    let text = fs::read_to_string(path)?;
+    let text = net2rust_core::read_regular_text_bounded(path, net2rust_core::MAX_FIXTURE_FILE_BYTES, "fixture file")?;
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return Ok(Vec::new());

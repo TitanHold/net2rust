@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -120,7 +119,7 @@ impl OfflineIpDb {
     /// Loads additional CSV rows (`cidr,country_code,country_name,continent,asn,as_name`)
     /// and merges them into this database (more-specific or newly inserted prefixes win).
     pub fn merge_csv_file(&mut self, path: &Path) -> NetResult<usize> {
-        let content = fs::read_to_string(path)
+        let content = net2rust_core::read_regular_text_bounded(path, net2rust_core::MAX_DB_FILE_BYTES, "GeoIP CSV")
             .map_err(|e| NetError::InvalidInput(format!("failed to read GeoIP CSV '{}': {e}", path.display())))?;
         self.merge_csv_str(&content)
     }
