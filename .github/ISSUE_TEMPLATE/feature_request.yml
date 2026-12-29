@@ -1,0 +1,23 @@
+name: Feature Request
+description: Suggest an R4-compliant network diagnostic tool, parser improvement, or workflow enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reminder: `net2rust` enforces strict R4 safety invariants (no credential sniffing, no Wi-Fi plaintext key recovery, and no DLL injection or API hooking).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      placeholder: Describe the network diagnostic or capture workflow need.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      placeholder: Outline the expected CLI, MCP, or GUI behavior.
+    validations:
+      required: true
