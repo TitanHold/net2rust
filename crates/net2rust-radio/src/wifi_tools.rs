@@ -529,7 +529,7 @@ impl TableProvider for WifiProfilesProvider {
     }
 
     fn description(&self) -> &'static str {
-        "Saved WLAN profile metadata with R4 keyMaterial redaction (mutating reorder/delete/toggle-auto actions gated)."
+        "Saved WLAN profile metadata with R4 keyMaterial redaction (mutating reorder/delete/toggle-auto gated)."
     }
 
     fn schema(&self) -> TableSchema {
