@@ -273,6 +273,8 @@ fn r4_runtime_providers_actions_and_capture_wifi_redaction() {
 
     // Specifically inspect radio.wifi-profiles and capture.http / capture.cookies outputs.
     let wifi_profiles = providers.iter().find(|p| p.tool_id() == "radio.wifi-profiles").unwrap();
+    let wifi_desc = descriptors.iter().find(|d| d.id == "radio.wifi-profiles").unwrap();
+    assert_eq!(wifi_profiles.description(), wifi_desc.description);
     let wifi_data = wifi_profiles.query(&TableQuery::default()).unwrap();
     let mut opts = ReportOptions::default();
     opts.export.include_detail_json = true;
