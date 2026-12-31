@@ -139,7 +139,7 @@ fn r4_workspace_sources_manifests_and_metadata_scan() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir.parent().unwrap().parent().unwrap();
 
-    // Assert exact 11 canonical crates and no cred2rust directory.
+    // Assert exact 10 canonical crates and no cred2rust directory.
     let expected_crates: BTreeSet<&str> = [
         "net2rust-core",
         "net2rust-sockets",
@@ -150,7 +150,6 @@ fn r4_workspace_sources_manifests_and_metadata_scan() {
         "net2rust-report",
         "net2rust-mcp",
         "net2rust-cli",
-        "net2rust-win32",
         "net2rust-iced",
     ]
     .into_iter()
@@ -162,7 +161,7 @@ fn r4_workspace_sources_manifests_and_metadata_scan() {
         .filter(|e| e.path().is_dir())
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(actual_crates.len(), 11);
+    assert_eq!(actual_crates.len(), 10);
     for c in &expected_crates {
         assert!(actual_crates.contains(*c), "missing expected crate '{c}'");
     }

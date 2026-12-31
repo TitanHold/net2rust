@@ -11,13 +11,12 @@ PackageUrl: https://guap.ca/net2rust/
 License: Apache-2.0
 LicenseUrl: https://github.com/TitanHold/net2rust/blob/main/LICENSE
 Copyright: Copyright (c) 2026 TitanHold
-ShortDescription: 55 pure-Rust network diagnostics, NDIS ETW capture, LAN, OSINT, and Wi-Fi/BLE tools with native Win32/Iced GUIs, CLI, and MCP server.
+ShortDescription: 55 pure-Rust network diagnostics, NDIS ETW capture, LAN, OSINT, and Wi-Fi/BLE tools with Iced 0.14 GUI, CLI, and MCP server.
 Description: >-
   net2rust is a pure-Rust, credential-free network diagnostics and telemetry workstation covering
   55 tools across sockets/ETW, packet capture, LAN discovery, OSINT/WHOIS/DNS, and Wi-Fi/BLE
-  with a native zero-GPU Win32 desktop console (net2rust-win32 via WinSafe), a cross-platform
-  Iced GUI (net2rust-iced), a unified CLI, SHA-256/512 Merkle custody exports, and a policy-gated
-  JSON-RPC 2.0 stdio MCP server (net2rust-mcp).
+  with a cross-platform Iced 0.14 GUI (net2rust-iced, tiny-skia), a unified CLI, SHA-256/512
+  Merkle custody exports, and a policy-gated JSON-RPC 2.0 stdio MCP server (net2rust-mcp).
 Moniker: net2rust
 Tags:
   - network
@@ -26,7 +25,6 @@ Tags:
   - wifi
   - bluetooth
   - osint
-  - win32
   - rust
   - cli
   - gui

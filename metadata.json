@@ -1,13 +1,12 @@
 {
   "name": "Net2Rust Network Diagnostics & Telemetry Suite",
   "version": "0.1.0",
-  "description": "55 pure-Rust Windows & cross-platform network diagnostics, NDIS ETW packet capture, LAN, OSINT, and Wi-Fi/BLE tools with dual Win32/Iced GUIs, CLI, and policy-gated MCP server (R4 credential-free).",
+  "description": "55 pure-Rust Windows & cross-platform network diagnostics, NDIS ETW packet capture, LAN, OSINT, and Wi-Fi/BLE tools with Iced 0.14 GUI, CLI, and policy-gated MCP server (R4 credential-free).",
   "repository": "https://github.com/TitanHold/net2rust",
   "homepage": "https://guap.ca/net2rust/",
   "license": "Apache-2.0",
   "binaries": [
     "net2rust",
-    "net2rust-win32",
     "net2rust-iced",
     "net2rust-mcp"
   ],
@@ -18,7 +17,7 @@
     "11 LAN ping, GeoIP traceroute, ARP/NetBIOS scan, SMB shares/open-files, and Wake-on-LAN tools (net2rust-lan)",
     "10 WHOIS/RDAP, offline GeoIP/OUI, DNS, hosting, and DNS/profile tools (net2rust-osint)",
     "10 Wi-Fi BSS/profile and Bluetooth Classic/BLE tools with zero key extraction (net2rust-radio)",
-    "Native Win32 (WinSafe) & Iced 0.14 dual GUIs powered by guap-kit",
+    "Cross-platform Iced 0.14 GUI (tiny-skia) powered by guap-kit",
     "Policy-gated MCP JSON-RPC 2.0 stdio server (55 read-only TableProviders + 13 mutating ActionCommands)",
     "CSV/TSV/JSON/JSONL/HTML/Markdown exports with SHA-256/512 Merkle chain of custody"
   ],

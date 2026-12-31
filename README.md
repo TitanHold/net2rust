@@ -4,8 +4,8 @@ Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentatio
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Rust: 2024](https://img.shields.io/badge/Rust-2024%20(1.92%2B)-orange.svg)](Cargo.toml)
-[![Workspace: 11 Crates](https://img.shields.io/badge/Workspace-11%20Crates-emerald.svg)](Cargo.toml)
-[![GUI: WinSafe Win32 + Iced 0.14](https://img.shields.io/badge/GUI-WinSafe%20Win32%20%2B%20Iced%200.14-cyan.svg)](crates/net2rust-win32)
+[![Workspace: 10 Crates](https://img.shields.io/badge/Workspace-10%20Crates-emerald.svg)](Cargo.toml)
+[![GUI: Iced 0.14 (tiny-skia)](https://img.shields.io/badge/GUI-Iced%200.14%20(tiny--skia)-cyan.svg)](crates/net2rust-iced)
 [![MCP: stdio JSON-RPC](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0-purple.svg)](crates/net2rust-mcp)
 
 > [!WARNING]
@@ -20,16 +20,15 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 
 - **Initial v1 Alpha Release (`2026.12.20-e8ef`)**: [Net2Rust v1 Alpha (2026.12.20-e8ef)](https://github.com/TitanHold/net2rust/releases/tag/2026.12.20-e8ef) *(Windows `x86_64` static CRT + Linux `x86_64`; clean-OS Windows Sandbox verified in `gate-20261215092540`)*.
 
-| Native Win32 (`net2rust-win32.exe`) | Cross-Platform Iced 0.14 (`net2rust-iced`) |
-| :---: | :---: |
-| ![net2rust Win32 GUI](docs/screenshots/net2rust-win32.png) | ![net2rust Iced GUI](docs/screenshots/net2rust-iced.png) |
+| Cross-Platform Iced 0.14 (`net2rust-iced`, `tiny-skia`) |
+| :---: |
+| ![net2rust Iced GUI](docs/screenshots/net2rust-iced.png) |
 <!-- GUAP-ALPHA-END -->
 
 **`net2rust`** is a memory-safe, credential-free 55-tool network diagnostics, packet telemetry, LAN discovery, OSINT, and Wi-Fi/Bluetooth suite written in Rust (Edition 2024, MSRV `1.92`) on top of [`guap-kit`](https://github.com/TitanHold/guap-kit):
-1. **`net2rust-win32`** (**WinSafe `0.0.29`**) — Native zero-GPU Win32 Common Controls console (`LVS_OWNERDATA` virtual grid, ComCtl v6, Per-Monitor DPI v2).
-2. **`net2rust-iced`** (**Iced `0.14`**) — Cross-platform retained-mode GUI (pure-Rust `tiny-skia` CPU renderer).
-3. **`net2rust`** — Unified CLI exposing all 55 subcommands, `--offline` fixture/PCAP/PCAPNG/ETL playback, `GuapQuery` filter/sort, and `guap-export` Merkle custody reports.
-4. **`net2rust-mcp`** — Policy-gated JSON-RPC 2.0 (`2024-11-05`) `stdio` MCP server exposing **68 tools** (**55** read-only `TableProvider`s + **13** mutating `ActionCommand`s), enforcing `-32003` policy gates ahead of `-32602` JSON Schema validation, advertising `capabilities.experimental.guapRollback = true`, and wiring **9** compensating `guap/rollback` handlers (**4** irreversible actions fail closed) with `--rollback-dir <PATH>` persistence.
+1. **`net2rust-iced`** (**Iced `0.14`**) — Cross-platform retained-mode GUI (pure-Rust `tiny-skia` CPU renderer, zero GPU dependency).
+2. **`net2rust`** — Unified CLI exposing all 55 subcommands, `--offline` fixture/PCAP/PCAPNG/ETL playback, `GuapQuery` filter/sort, and `guap-export` Merkle custody reports.
+3. **`net2rust-mcp`** — Policy-gated JSON-RPC 2.0 (`2024-11-05`) `stdio` MCP server exposing **68 tools** (**55** read-only `TableProvider`s + **13** mutating `ActionCommand`s), enforcing `-32003` policy gates ahead of `-32602` JSON Schema validation, advertising `capabilities.experimental.guapRollback = true`, and wiring **9** compensating `guap/rollback` handlers (**4** irreversible actions fail closed) with `--rollback-dir <PATH>` persistence.
 
 ---
 
@@ -37,7 +36,7 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 
 | Capability | `net2rust` | Legacy Standalone Network Utilities | Raw `netsh` / `tshark` Scripts |
 |---|---|---|---|
-| **Unified Suite Coverage** | **55 tools across 5 domains in 1 CLI, Dual GUI & MCP server** | 55 separate executables | Disparate OS tools & parsers |
+| **Unified Suite Coverage** | **55 tools across 5 domains in 1 CLI, Iced GUI & MCP server** | 55 separate executables | Disparate OS tools & parsers |
 | **Zero-Driver Packet Capture** | **Native Windows NDIS ETW + optional `wpcap.dll` + offline `.pcap`/`.pcapng`/`.etl`** | Mandatory WinPcap/Npcap on capture tools | External Npcap/Wireshark install |
 | **Offline Determinism** | **`--offline`, `--fixture-dir`, `--pcap`, `--etl`, embedded IP/ASN/OUI DBs** | Live adapter state only on most tools | Live interfaces required |
 | **Credential & Token Hygiene** | **Zero `WLAN_PROFILE_GET_PLAINTEXT_KEY`; `<keyMaterial>` & auth headers redacted** | Legacy password/sniffing risk | Unredacted captures |
@@ -49,7 +48,7 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 
 ```text
 net2rust/
-├── Cargo.toml                  # 11-crate workspace (Edition 2024, MSRV 1.92, Apache-2.0)
+├── Cargo.toml                  # 10-crate workspace (Edition 2024, MSRV 1.92, Apache-2.0)
 ├── deny.toml                   # cargo-deny v2 supply-chain & license policy
 ├── mcp.json                    # Standard MCP client manifest (`net2rust mcp`)
 ├── smithery.yaml               # Smithery tool catalog (68 endpoints)
@@ -65,7 +64,6 @@ net2rust/
     ├── net2rust-report/        # CSV/TSV/JSON/JSONL/HTML/Markdown exports + SHA-256/512 Merkle custody + R4 HTML/JSON sanitizers
     ├── net2rust-mcp/           # Policy-gated MCP JSON-RPC 2.0 stdio server (`net2rust-mcp`, 68 endpoints)
     ├── net2rust-cli/           # Unified CLI (`net2rust`)
-    ├── net2rust-win32/         # Native Win32 GUI (`net2rust-win32`)
     └── net2rust-iced/          # Cross-platform Iced 0.14 GUI (`net2rust-iced`)
 ```
 
@@ -166,7 +164,7 @@ net2rust/
 
 ---
 
-## Usage Examples (CLI, Dual GUI & MCP)
+## Usage Examples (CLI, GUI & MCP)
 
 ```powershell
 # List all 55 tools and 13 mutating ActionCommands
@@ -180,9 +178,9 @@ net2rust --offline --format json radio wifi-profiles
 # Policy-gated mutating ActionCommands (preview vs explicit confirmation)
 net2rust --dry-run action osint.set-dns.apply --args '{"interface":"Ethernet","servers":["9.9.9.9"]}'
 
-# Launch GUIs or MCP server
-net2rust gui             # Native Win32 virtual list GUI (net2rust-win32)
-net2rust gui --iced      # Cross-platform Iced 0.14 GUI (net2rust-iced)
+# Launch GUI or MCP server
+net2rust gui             # Cross-platform Iced 0.14 GUI (net2rust-iced)
+net2rust gui --iced      # Compatibility alias for Iced 0.14 GUI (net2rust-iced)
 net2rust mcp --tools     # Print all 68 MCP tool schemas (55 read-only + 13 mutating)
 net2rust-mcp             # Start ReadOnlyOnly JSON-RPC 2.0 stdio server (see mcp.json)
 net2rust-mcp --offline --allow-mutating --rollback-dir ./rollbacks  # Standalone MCP with persisted RollbackSnapshots
@@ -199,8 +197,7 @@ cargo build --workspace --release --offline
 
 Emitted binaries in `target/release/`:
 - `net2rust.exe` — Unified CLI
-- `net2rust-win32.exe` — Native Win32 GUI (`winsafe 0.0.29`)
-- `net2rust-iced.exe` — Cross-platform Iced GUI (`iced 0.14`)
+- `net2rust-iced.exe` — Cross-platform Iced GUI (`iced 0.14`, `tiny-skia`)
 - `net2rust-mcp.exe` — Policy-gated MCP JSON-RPC 2.0 stdio server
 
 ---
@@ -211,7 +208,7 @@ Explore the full [`net2rust` Project Wiki](https://github.com/TitanHold/net2rust
 - [Architecture](https://github.com/TitanHold/net2rust/wiki/Architecture)
 - [Network Capture, OSINT, Radio & 55-Tool Matrix](https://github.com/TitanHold/net2rust/wiki/Network-Capture-OSINT-Radio-and-55-Tool-Matrix)
 - [CLI Reference](https://github.com/TitanHold/net2rust/wiki/CLI-Reference)
-- [Dual-GUI Guide (Win32 & Iced)](https://github.com/TitanHold/net2rust/wiki/Dual-GUI-Guide)
+- [GUI Guide (Iced 0.14)](https://github.com/TitanHold/net2rust/wiki/Dual-GUI-Guide)
 - [GUI Framework Decision & Comparison](https://github.com/TitanHold/net2rust/wiki/GUI-Framework-Decision-and-Comparison)
 - [MCP Server Guide](https://github.com/TitanHold/net2rust/wiki/MCP-Server-Guide)
 - [Reports & Forensic Exports](https://github.com/TitanHold/net2rust/wiki/Reports-and-Forensic-Exports)

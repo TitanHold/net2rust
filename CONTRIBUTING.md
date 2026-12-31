@@ -4,7 +4,7 @@ Thank you for your interest in contributing to `net2rust`!
 
 ## Code Architecture
 
-The workspace is organized into 11 modular crates under `crates/`:
+The workspace is organized into 10 modular crates under `crates/`:
 - `crates/net2rust-core`: Shared `NetError`, `ExecutionMode`/`NetContext`, `ToolCategory`, `ToolDescriptor`, `DomainCrateExport`, MAC/CIDR/packet primitives, and R4 safety sanitizers (`#![forbid(unsafe_code)]`).
 - `crates/net2rust-sockets`: 13 socket, interface, route, neighbor, and ETW telemetry tools.
 - `crates/net2rust-capture`: 11 NDIS ETW, optional Npcap, and offline PCAP/PCAPNG/ETL protocol analyzers (R4 credential-free).
@@ -14,8 +14,7 @@ The workspace is organized into 11 modular crates under `crates/`:
 - `crates/net2rust-report`: `guap-export` integration and SHA-256/512 Merkle chain-of-custody reporting.
 - `crates/net2rust-mcp`: Model Context Protocol (MCP) JSON-RPC 2.0 `stdio` server (`net2rust-mcp`) with `PolicyMode` gates.
 - `crates/net2rust-cli`: Unified CLI binary (`net2rust`) exposing all 55 subcommands, `--offline` mode, exports, MCP, and GUI launching.
-- `crates/net2rust-win32`: Native zero-GPU Win32 desktop console built on `winsafe` (`net2rust-win32`).
-- `crates/net2rust-iced`: Cross-platform retained-mode desktop console built on `iced 0.14` (`net2rust-iced`).
+- `crates/net2rust-iced`: Cross-platform retained-mode desktop console built on `iced 0.14` (`tiny-skia`, `net2rust-iced`).
 
 ## Development Workflow
 

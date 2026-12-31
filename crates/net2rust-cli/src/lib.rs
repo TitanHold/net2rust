@@ -452,7 +452,7 @@ pub struct ListToolsArgs {
 
 #[derive(Debug, Args)]
 pub struct GuiArgs {
-    /// Launch cross-platform Iced 0.14 GUI instead of native Win32 GUI
+    /// Compatibility flag (Iced 0.14 GUI is launched unconditionally)
     #[arg(long)]
     pub iced: bool,
 }
@@ -1000,12 +1000,8 @@ fn resolve_sibling_gui_binary(bin_stem: &str) -> PathBuf {
     PathBuf::from(exe_name)
 }
 
-fn run_gui(cli: &Cli, args: &GuiArgs) -> anyhow::Result<()> {
-    let bin_stem = if args.iced || !cfg!(windows) {
-        "net2rust-iced"
-    } else {
-        "net2rust-win32"
-    };
+fn run_gui(cli: &Cli, _args: &GuiArgs) -> anyhow::Result<()> {
+    let bin_stem = "net2rust-iced";
     let bin = resolve_sibling_gui_binary(bin_stem);
     let mut cmd = Command::new(&bin);
     if cli.offline {

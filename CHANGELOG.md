@@ -7,6 +7,9 @@ and releases follow **GUAP Policy G10** (`YYYY.MM.DD-<h4>` Git tags; Cargo SemVe
 
 ## [Unreleased]
 
+### Removed
+- **Win32 Desktop UI Removal**: Retired `net2rust-win32`, `guap-gui-win32`, and `winsafe` dependencies; consolidated desktop UI onto `net2rust-iced` (`iced 0.14` with `tiny-skia` software rendering). Preserved `net2rust-*{sockets,capture,lan,osint,radio}` OS FFI backends.
+
 ### Added & Changed
 - **MSRV Alignment (`1.92`)**: Aligned declared `rust-version` and current docs from `1.89` to `1.92` to match resolved `rfd 0.18.0` (`rust-version = "1.92"`).
 - **Compensating `guap/rollback`, Live Route Snapshots & `--rollback-dir <PATH>`**: Implemented `ActionCommand::rollback()` across **9 restorable** mutating actions (`osint.set-dns.apply`, `osint.net-profiles.connect`, `osint.net-profiles.disconnect`, `radio.wifi-profiles.set-order`, `radio.wifi-profiles.toggle-auto`, `radio.wifi-hosted.start`, `radio.wifi-hosted.stop`, `sockets.routes.add`, `sockets.routes.delete`), while the **4 irreversible** actions (`radio.wifi-profiles.delete`, `sockets.ports.close`, `lan.openfiles.close`, `lan.wol.send`) emit `restorable: false` snapshots. Added `--rollback-dir <PATH>` on `net2rust-mcp` (persisting `RollbackSnapshot` JSON receipts with `0700` permissions on Unix), live route pre-change snapshots, `capabilities.experimental.guapRollback = true`, and `-32003` policy precedence before `-32602` JSON Schema validation.

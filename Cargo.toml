@@ -10,7 +10,6 @@ members = [
     "crates/net2rust-report",
     "crates/net2rust-mcp",
     "crates/net2rust-cli",
-    "crates/net2rust-win32",
     "crates/net2rust-iced",
 ]
 
@@ -36,7 +35,6 @@ net2rust-mcp = { path = "crates/net2rust-mcp" }
 # Shared GUAP Phase 0 foundation crates (sibling workspace ../guap-kit)
 guap-table = { path = "../guap-kit/crates/guap-table" }
 guap-export = { path = "../guap-kit/crates/guap-export" }
-guap-gui-win32 = { path = "../guap-kit/crates/guap-gui-win32" }
 guap-gui-iced = { path = "../guap-kit/crates/guap-gui-iced" }
 guap-mcp = { path = "../guap-kit/crates/guap-mcp" }
 
@@ -55,8 +53,6 @@ winreg = "0.56"
 roxmltree = "0.20"
 byteorder = "1.5"
 ureq = { version = "2.12", default-features = false, features = ["native-tls", "gzip"] }
-embed-resource = "3.0"
-winsafe = { version = "0.0.29", features = ["gui", "shell"] }
 iced = { version = "0.14", default-features = false, features = ["tiny-skia", "crisp", "web-colors", "tokio", "linux-theme-detection", "x11", "wayland"] }
 arboard = "3.7"
 windows = { version = "0.62", features = [
