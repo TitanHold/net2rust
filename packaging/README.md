@@ -14,7 +14,7 @@ winget validate --manifest .\packaging\winget\manifests\t\TitanHold\net2rust\0.1
 wingetcreate submit .\packaging\winget\manifests\t\TitanHold\net2rust\0.1.0
 ```
 
-Installed portable command aliases: `net2rust`, `net2rust-win32`, `net2rust-iced`, `net2rust-mcp`.
+Installed portable command aliases: `net2rust`, `net2rust-iced`, `net2rust-mcp`.
 
 ## 2. Homebrew (`Linux`; macOS is currently not supported for the time being)
 

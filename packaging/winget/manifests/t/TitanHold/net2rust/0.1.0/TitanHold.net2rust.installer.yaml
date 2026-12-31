@@ -7,8 +7,6 @@ NestedInstallerType: portable
 NestedInstallerFiles:
   - RelativeFilePath: net2rust.exe
     PortableCommandAlias: net2rust
-  - RelativeFilePath: net2rust-win32.exe
-    PortableCommandAlias: net2rust-win32
   - RelativeFilePath: net2rust-iced.exe
     PortableCommandAlias: net2rust-iced
   - RelativeFilePath: net2rust-mcp.exe

@@ -21,7 +21,6 @@ body:
       options:
         - CLI (net2rust)
         - MCP Server (net2rust-mcp)
-        - Win32 GUI (net2rust-win32)
         - Iced GUI (net2rust-iced)
         - Offline Parser / Library
     validations:
