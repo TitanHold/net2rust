@@ -891,7 +891,8 @@ impl TableProvider for CountersProvider {
             ExecutionMode::Live => {
                 #[cfg(windows)]
                 {
-                    let elapsed_ns = self.start.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
+                    let elapsed_ns =
+                        u64::try_from(self.start.elapsed().as_nanos().min(u128::from(u64::MAX))).unwrap_or(u64::MAX);
                     let curr = crate::win32_iphelper::query_counters_snapshot_live(elapsed_ns)?;
                     let mut guard = self
                         .prev
@@ -969,7 +970,8 @@ impl TableProvider for AdapterMonitorProvider {
             ExecutionMode::Live => {
                 #[cfg(windows)]
                 {
-                    let elapsed_ns = self.start.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
+                    let elapsed_ns =
+                        u64::try_from(self.start.elapsed().as_nanos().min(u128::from(u64::MAX))).unwrap_or(u64::MAX);
                     let raw_rows: Vec<RawAdapterRow> = crate::win32_iphelper::query_adapters_if_table_live()?;
                     let curr = AdapterSnapshot {
                         captured_at_ns: elapsed_ns,

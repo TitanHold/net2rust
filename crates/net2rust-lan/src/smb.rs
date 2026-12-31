@@ -265,11 +265,11 @@ mod win32_smb {
                 NetShareEnum(
                     server_pcwstr,
                     2,
-                    &mut buf_ptr,
+                    &raw mut buf_ptr,
                     MAX_PREFERRED_LENGTH,
-                    &mut entries_read,
-                    &mut total_entries,
-                    Some(&mut resume_handle),
+                    &raw mut entries_read,
+                    &raw mut total_entries,
+                    Some(&raw mut resume_handle),
                 )
             };
             let _guard = NetApiBufferGuard(buf_ptr);
@@ -340,11 +340,11 @@ mod win32_smb {
                 NetShareEnum(
                     server_pcwstr,
                     1,
-                    &mut buf_ptr,
+                    &raw mut buf_ptr,
                     MAX_PREFERRED_LENGTH,
-                    &mut entries_read,
-                    &mut total_entries,
-                    Some(&mut resume_handle),
+                    &raw mut entries_read,
+                    &raw mut total_entries,
+                    Some(&raw mut resume_handle),
                 )
             };
             let _guard = NetApiBufferGuard(buf_ptr);
@@ -409,7 +409,15 @@ mod win32_smb {
 
         let mut enum_handle = HANDLE::default();
         // SAFETY: Opens a WNet enumeration handle for the specified scope/container.
-        let rc = unsafe { WNetOpenEnumW(scope, RESOURCETYPE_ANY, Default::default(), container, &mut enum_handle) };
+        let rc = unsafe {
+            WNetOpenEnumW(
+                scope,
+                RESOURCETYPE_ANY,
+                Default::default(),
+                container,
+                &raw mut enum_handle,
+            )
+        };
         if rc != NO_ERROR {
             return Ok(());
         }
@@ -421,14 +429,14 @@ mod win32_smb {
                 break;
             }
             let mut count = u32::MAX;
-            let mut buf_size = (buf.len() * 8) as u32;
+            let mut buf_size = u32::try_from(buf.len() * 8).unwrap_or(u32::MAX);
             // SAFETY: `buf` is 8-byte aligned and sized `buf_size` bytes.
             let enum_rc = unsafe {
                 WNetEnumResourceW(
                     enum_handle,
-                    &mut count,
+                    &raw mut count,
                     buf.as_mut_ptr().cast::<c_void>(),
-                    &mut buf_size,
+                    &raw mut buf_size,
                 )
             };
             if enum_rc == ERROR_NO_MORE_ITEMS {
@@ -539,11 +547,11 @@ mod win32_smb {
                     PCWSTR::null(),
                     PCWSTR::null(),
                     3,
-                    &mut buf_ptr,
+                    &raw mut buf_ptr,
                     MAX_PREFERRED_LENGTH,
-                    &mut entries_read,
-                    &mut total_entries,
-                    Some(&mut resume_handle),
+                    &raw mut entries_read,
+                    &raw mut total_entries,
+                    Some(&raw mut resume_handle),
                 )
             };
             let _guard = NetApiBufferGuard(buf_ptr);

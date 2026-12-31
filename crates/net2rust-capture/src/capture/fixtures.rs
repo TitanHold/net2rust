@@ -1,3 +1,5 @@
+#![allow(clippy::cast_possible_truncation)]
+
 //! Deterministic pure-Rust synthetic packet, PCAP, PCAPNG, and NDIS-ETW fixtures covering all 11 tools,
 //! R4 adversarial redaction cases, Karn's TCP retransmission RTT edge case, and malformed DNS loops.
 

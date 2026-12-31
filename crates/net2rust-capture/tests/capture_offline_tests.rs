@@ -221,7 +221,7 @@ fn test_pcap_all_linktypes_endianness_and_bounds_errors() {
             data: vec![1, 2, 3, 4],
         }],
     );
-    let huge = (MAX_CAPTURE_PACKET_BYTES as u32) + 1;
+    let huge = u32::try_from(MAX_CAPTURE_PACKET_BYTES).unwrap_or(u32::MAX) + 1;
     oom_pcap[32..36].copy_from_slice(&huge.to_le_bytes());
     assert!(matches!(parse_pcap(&oom_pcap), Err(NetError::ParseError(_))));
 
@@ -237,7 +237,7 @@ fn test_pcapng_spb_pb_unknown_block_and_if_tsresol() {
     // Build custom LE PCAPNG containing SHB + IDB (with if_tsoffset & binary if_tsresol) + Unknown block + SPB + PB + EPB
     let mut stream = Vec::new();
     let push_block = |out: &mut Vec<u8>, btype: u32, body: &[u8]| {
-        let len = (12 + body.len()) as u32;
+        let len = u32::try_from(12 + body.len()).unwrap_or(u32::MAX);
         out.extend_from_slice(&btype.to_le_bytes());
         out.extend_from_slice(&len.to_le_bytes());
         out.extend_from_slice(body);
@@ -494,7 +494,7 @@ fn test_pipelined_head_and_chunked_overflow_via_http_and_website() {
             packet_no: (pkts.len() + 1) as u64,
             timestamp: Some(t0 + ChronoDuration::milliseconds(offset_ms)),
             link_type: LinkType::Ethernet,
-            original_len: frame.len() as u32,
+            original_len: u32::try_from(frame.len()).unwrap_or(u32::MAX),
             interface_id: Some(0),
             interface_name: Some("eth0".to_string()),
             data: frame,
@@ -577,10 +577,10 @@ fn test_pcapng_high_ts_resol_and_dns_tcp_per_frame_timestamps() {
         dns.extend_from_slice(&0x0100u16.to_be_bytes());
         dns.extend_from_slice(&1u16.to_be_bytes());
         dns.extend_from_slice(&[0u8; 6]);
-        dns.push(label.len() as u8);
+        dns.push(u8::try_from(label.len()).unwrap_or(u8::MAX));
         dns.extend_from_slice(label);
         dns.extend_from_slice(&[3, b'c', b'o', b'm', 0, 0, 1, 0, 1]);
-        let mut framed = (dns.len() as u16).to_be_bytes().to_vec();
+        let mut framed = u16::try_from(dns.len()).unwrap_or(u16::MAX).to_be_bytes().to_vec();
         framed.extend_from_slice(&dns);
         framed
     };
@@ -601,7 +601,7 @@ fn test_pcapng_high_ts_resol_and_dns_tcp_per_frame_timestamps() {
             packet_no: (pkts.len() + 1) as u64,
             timestamp: Some(t0 + ChronoDuration::milliseconds(offset_ms)),
             link_type: LinkType::Ethernet,
-            original_len: frame.len() as u32,
+            original_len: u32::try_from(frame.len()).unwrap_or(u32::MAX),
             interface_id: Some(0),
             interface_name: Some("eth0".to_string()),
             data: frame,
@@ -610,7 +610,7 @@ fn test_pcapng_high_ts_resol_and_dns_tcp_per_frame_timestamps() {
 
     push_c(0, 999, 0x0002, b""); // SYN at t0 + 0ms
     push_c(20, 1000, 0x0018, &q1); // Frame 1 at t0 + 20ms
-    push_c(80, 1000 + q1.len() as u32, 0x0018, &q2); // Frame 2 at t0 + 80ms
+    push_c(80, 1000 + u32::try_from(q1.len()).unwrap_or(u32::MAX), 0x0018, &q2); // Frame 2 at t0 + 80ms
 
     let pcap_file = TempPathGuard::new_file("pcap");
     fs::write(&pcap_file.path, encode_pcap_le_us(LinkType::Ethernet, &pkts)).unwrap();
@@ -665,7 +665,7 @@ fn test_pipelined_head_followed_by_get_with_100_continue_and_multi_1xx() {
             packet_no: (pkts.len() + 1) as u64,
             timestamp: Some(t0 + ChronoDuration::milliseconds(offset_ms)),
             link_type: LinkType::Ethernet,
-            original_len: frame.len() as u32,
+            original_len: u32::try_from(frame.len()).unwrap_or(u32::MAX),
             interface_id: Some(0),
             interface_name: Some("eth0".to_string()),
             data: frame,

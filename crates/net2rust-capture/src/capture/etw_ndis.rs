@@ -33,7 +33,7 @@ pub fn filetime_to_utc(filetime: i64) -> Option<DateTime<Utc>> {
         return None;
     }
     let secs = i64::try_from(unix_100ns / 10_000_000).ok()?;
-    let subsec_ns = ((unix_100ns % 10_000_000) * 100) as u32;
+    let subsec_ns = u32::try_from((unix_100ns % 10_000_000) * 100).ok()?;
     DateTime::from_timestamp(secs, subsec_ns)
 }
 
@@ -41,7 +41,7 @@ pub fn utc_to_filetime(dt: DateTime<Utc>) -> i64 {
     const WINDOWS_TO_UNIX_100NS: i128 = 116_444_736_000_000_000;
     let ns = i128::from(dt.timestamp_nanos_opt().unwrap_or(0));
     let ft = (ns / 100) + WINDOWS_TO_UNIX_100NS;
-    ft.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+    i64::try_from(ft.clamp(i128::from(i64::MIN), i128::from(i64::MAX))).unwrap_or(0)
 }
 
 fn infer_ndis_link_type(fragment: &[u8]) -> LinkType {
@@ -119,7 +119,7 @@ pub fn build_ndis_fragment_userdata(miniport_if_index: u32, lower_if_index: u32,
     let mut out = Vec::with_capacity(12 + frame.len());
     out.extend_from_slice(&miniport_if_index.to_le_bytes());
     out.extend_from_slice(&lower_if_index.to_le_bytes());
-    out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+    out.extend_from_slice(&u32::try_from(frame.len()).unwrap_or(u32::MAX).to_le_bytes());
     out.extend_from_slice(frame);
     out
 }
@@ -127,12 +127,12 @@ pub fn build_ndis_fragment_userdata(miniport_if_index: u32, lower_if_index: u32,
 pub fn encode_synthetic_etl(records: &[SyntheticEtwRecord]) -> Vec<u8> {
     let mut out = Vec::with_capacity(12 + records.len() * 64);
     out.extend_from_slice(SYNTHETIC_ETL_MAGIC);
-    let _ = out.write_u32::<LittleEndian>(records.len() as u32);
+    let _ = out.write_u32::<LittleEndian>(u32::try_from(records.len()).unwrap_or(u32::MAX));
     for rec in records {
         out.extend_from_slice(&rec.provider_guid);
         let _ = out.write_u16::<LittleEndian>(rec.event_id);
         let _ = out.write_i64::<LittleEndian>(rec.timestamp_filetime);
-        let _ = out.write_u32::<LittleEndian>(rec.user_data.len() as u32);
+        let _ = out.write_u32::<LittleEndian>(u32::try_from(rec.user_data.len()).unwrap_or(u32::MAX));
         out.extend_from_slice(&rec.user_data);
     }
     out
@@ -175,7 +175,7 @@ pub fn parse_synthetic_etl(data: &[u8]) -> NetResult<Vec<CapturedPacket>> {
     let mut packet_no = 1u64;
 
     for idx in 0..record_count {
-        let pos = cur.position() as usize;
+        let pos = usize::try_from(cur.position()).unwrap_or(usize::MAX);
         // Each record header: 16 (guid) + 2 (event_id) + 8 (ft) + 4 (len) = 30 bytes
         if data.len() - pos < 30 {
             return Err(NetError::ParseError(format!(
@@ -201,7 +201,7 @@ pub fn parse_synthetic_etl(data: &[u8]) -> NetResult<Vec<CapturedPacket>> {
                 "synthetic ETL record {idx} user_data_len {user_data_len} exceeds limit"
             )));
         }
-        let ustart = cur.position() as usize;
+        let ustart = usize::try_from(cur.position()).unwrap_or(usize::MAX);
         let uend = ustart
             .checked_add(ulen)
             .ok_or_else(|| NetError::ParseError("synthetic ETL user_data offset overflow".to_string()))?;
@@ -264,7 +264,7 @@ mod win_etw {
                 props: EVENT_TRACE_PROPERTIES::default(),
                 name_buf: [0u16; 128],
             };
-            buf.props.Wnode.BufferSize = std::mem::size_of::<Self>() as u32;
+            buf.props.Wnode.BufferSize = u32::try_from(std::mem::size_of::<Self>()).unwrap_or(u32::MAX);
             buf.props.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
             buf.props.Wnode.ClientContext = 2; // FILETIME SystemTime
             buf.props.Wnode.Guid = session_guid;
@@ -273,7 +273,7 @@ mod win_etw {
             buf.props.BufferSize = 64;
             buf.props.MinimumBuffers = 4;
             buf.props.MaximumBuffers = 64;
-            buf.props.LoggerNameOffset = std::mem::offset_of!(Self, name_buf) as u32;
+            buf.props.LoggerNameOffset = u32::try_from(std::mem::offset_of!(Self, name_buf)).unwrap_or(u32::MAX);
             buf
         }
 
@@ -282,8 +282,8 @@ mod win_etw {
                 props: EVENT_TRACE_PROPERTIES::default(),
                 name_buf: [0u16; 128],
             };
-            buf.props.Wnode.BufferSize = std::mem::size_of::<Self>() as u32;
-            buf.props.LoggerNameOffset = std::mem::offset_of!(Self, name_buf) as u32;
+            buf.props.Wnode.BufferSize = u32::try_from(std::mem::size_of::<Self>()).unwrap_or(u32::MAX);
+            buf.props.LoggerNameOffset = u32::try_from(std::mem::offset_of!(Self, name_buf)).unwrap_or(u32::MAX);
             buf
         }
     }
@@ -375,7 +375,7 @@ mod win_etw {
                     ControlTraceW(
                         self.session_handle,
                         PCWSTR(self.session_name_w.as_ptr()),
-                        &mut stop_buf.props,
+                        &raw mut stop_buf.props,
                         EVENT_TRACE_CONTROL_STOP,
                     )
                 };
@@ -406,9 +406,9 @@ mod win_etw {
         // SAFETY: `props_buf` has valid BufferSize and LoggerNameOffset, and `session_name_w` is NUL-terminated.
         let mut status = unsafe {
             StartTraceW(
-                &mut session_handle,
+                &raw mut session_handle,
                 PCWSTR(session_name_w.as_ptr()),
-                &mut props_buf.props,
+                &raw mut props_buf.props,
             )
         };
         if status == ERROR_ALREADY_EXISTS {
@@ -418,7 +418,7 @@ mod win_etw {
                 ControlTraceW(
                     CONTROLTRACE_HANDLE::default(),
                     PCWSTR(session_name_w.as_ptr()),
-                    &mut stop_buf.props,
+                    &raw mut stop_buf.props,
                     EVENT_TRACE_CONTROL_STOP,
                 )
             };
@@ -426,9 +426,9 @@ mod win_etw {
             // SAFETY: `props_buf` is freshly initialized with valid `BufferSize` and `LoggerNameOffset`, and `session_name_w` is NUL-terminated.
             status = unsafe {
                 StartTraceW(
-                    &mut session_handle,
+                    &raw mut session_handle,
                     PCWSTR(session_name_w.as_ptr()),
-                    &mut props_buf.props,
+                    &raw mut props_buf.props,
                 )
             };
         }
@@ -448,7 +448,7 @@ mod win_etw {
                 session_handle,
                 &NDIS_GUID,
                 EVENT_CONTROL_CODE_ENABLE_PROVIDER.0,
-                TRACE_LEVEL_VERBOSE as u8,
+                u8::try_from(TRACE_LEVEL_VERBOSE).unwrap_or(5),
                 u64::MAX,
                 0,
                 0,
@@ -478,7 +478,7 @@ mod win_etw {
         logfile.Anonymous2.EventRecordCallback = Some(on_event_record);
 
         // SAFETY: `logfile` points to valid session name and callbacks; `state` lives across the call.
-        let trace_handle = unsafe { OpenTraceW(&mut logfile) };
+        let trace_handle = unsafe { OpenTraceW(&raw mut logfile) };
         if trace_handle.Value == u64::MAX {
             return Err(NetError::DriverUnavailable(
                 "OpenTraceW failed to open NDIS real-time ETW session".to_string(),
@@ -506,7 +506,7 @@ mod win_etw {
             ControlTraceW(
                 session_handle,
                 PCWSTR(session_name_w.as_ptr()),
-                &mut stop_buf.props,
+                &raw mut stop_buf.props,
                 EVENT_TRACE_CONTROL_STOP,
             )
         };
@@ -543,7 +543,7 @@ mod win_etw {
         logfile.Anonymous2.EventRecordCallback = Some(on_event_record);
 
         // SAFETY: `logfile` references valid NUL-terminated path and `state` outlives `ProcessTrace`.
-        let trace_handle = unsafe { OpenTraceW(&mut logfile) };
+        let trace_handle = unsafe { OpenTraceW(&raw mut logfile) };
         if trace_handle.Value == u64::MAX {
             return Err(NetError::ParseError(format!(
                 "OpenTraceW could not open ETL file '{}'",

@@ -46,8 +46,9 @@ impl Drop for DnsListGuard {
         while !cur.is_null() && steps < 100_000 {
             steps += 1;
             // SAFETY: `cur` is a valid `DNS_CACHE_ENTRY` node returned by `DnsGetCacheDataTable`.
-            // Read `next` and `name` prior to freeing `cur`.
-            let (next, name) = unsafe { ((*cur).next, (*cur).name) };
+            let next = unsafe { (*cur).next };
+            // SAFETY: `cur` is still valid until freed below.
+            let name = unsafe { (*cur).name };
             if !name.is_null() {
                 // SAFETY: Each `DNS_CACHE_ENTRY::pszName` is a separate flat allocation from `dnsapi.dll`.
                 unsafe { (self.free_fn)(name.0.cast::<c_void>(), DNS_FREE_FLAT) };
@@ -87,7 +88,7 @@ pub fn query_dns_cache_table() -> NetResult<Vec<RawDnsCacheEntry>> {
 
     let mut head: *mut DnsCacheEntryRaw = std::ptr::null_mut();
     // SAFETY: `head` is a valid mutable stack pointer and `_lib_guard` keeps `dnsapi.dll` loaded.
-    let ok = unsafe { get_cache(&mut head) };
+    let ok = unsafe { get_cache(&raw mut head) };
     if ok == 0 && head.is_null() {
         // SAFETY: Reads the calling thread's Win32 last-error code immediately after `DnsGetCacheDataTable`.
         let gle = unsafe { GetLastError() };

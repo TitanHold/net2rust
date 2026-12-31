@@ -530,6 +530,7 @@ pub fn extract_http_transactions(packets: &[CapturedPacket], redact_sensitive_he
 }
 
 #[cfg(test)]
+#[allow(clippy::cast_possible_truncation)]
 mod tests {
     use std::net::Ipv4Addr;
 

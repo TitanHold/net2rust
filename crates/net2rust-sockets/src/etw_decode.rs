@@ -768,14 +768,24 @@ impl AppNetworkAccumulator {
             .map(|(pid, (tcp_tx, tcp_rx, udp_tx, udp_rx))| {
                 let total_tx = tcp_tx.saturating_add(udp_tx);
                 let total_rx = tcp_rx.saturating_add(udp_rx);
+                #[allow(clippy::cast_possible_truncation)]
+                let f64_to_u64 = |v: f64| -> u64 {
+                    if !v.is_finite() || v <= 0.0 {
+                        0
+                    } else if v >= u64::MAX as f64 {
+                        u64::MAX
+                    } else {
+                        v.round() as u64
+                    }
+                };
                 AppNetEntry {
                     pid,
                     tcp_sent_bytes: tcp_tx,
                     tcp_recvd_bytes: tcp_rx,
                     udp_sent_bytes: udp_tx,
                     udp_recvd_bytes: udp_rx,
-                    send_speed_bps: (total_tx as f64 / elapsed_secs).round() as u64,
-                    recv_speed_bps: (total_rx as f64 / elapsed_secs).round() as u64,
+                    send_speed_bps: f64_to_u64(total_tx as f64 / elapsed_secs),
+                    recv_speed_bps: f64_to_u64(total_rx as f64 / elapsed_secs),
                 }
             })
             .collect()

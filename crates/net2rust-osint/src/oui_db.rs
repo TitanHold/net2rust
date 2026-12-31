@@ -421,9 +421,10 @@ fn parse_prefix_key(input: &str, block_hint: Option<RegistryBlock>) -> NetResult
 
     let mut nibbles = [0u8; 9];
     for (i, ch) in hex_only.chars().take(nibble_count).enumerate() {
-        nibbles[i] = ch
+        let digit = ch
             .to_digit(16)
-            .ok_or_else(|| NetError::ParseError(format!("invalid hex digit in '{input}'")))? as u8;
+            .ok_or_else(|| NetError::ParseError(format!("invalid hex digit in '{input}'")))?;
+        nibbles[i] = u8::try_from(digit).unwrap_or(0);
     }
 
     let mut key = 0u64;

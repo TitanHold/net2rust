@@ -538,8 +538,8 @@ pub(crate) fn build_synthetic_nbstat_response(txid: u16, entries: &[(&str, u8, u
     pkt.extend_from_slice(&0u32.to_be_bytes()); // TTL
 
     let rdlength = 1 + entries.len() * 18 + 6;
-    pkt.extend_from_slice(&(rdlength as u16).to_be_bytes());
-    pkt.push(entries.len() as u8);
+    pkt.extend_from_slice(&u16::try_from(rdlength).unwrap_or(u16::MAX).to_be_bytes());
+    pkt.push(u8::try_from(entries.len()).unwrap_or(u8::MAX));
     for &(name, suffix, flags) in entries {
         let mut padded = [b' '; 15];
         let bytes = name.as_bytes();

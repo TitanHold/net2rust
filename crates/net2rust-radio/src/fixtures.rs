@@ -10,7 +10,7 @@ use crate::ble_ad::encode_ad_sections;
 fn ie(id: u8, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(2 + payload.len());
     out.push(id);
-    out.push(payload.len() as u8);
+    out.push(u8::try_from(payload.len()).unwrap_or(u8::MAX));
     out.extend_from_slice(payload);
     out
 }

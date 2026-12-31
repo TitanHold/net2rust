@@ -364,7 +364,7 @@ pub fn parse_pcapng_with_limit(data: &[u8], max_packets: Option<usize>) -> NetRe
 }
 
 fn push_block(out: &mut Vec<u8>, block_type: u32, body: &[u8], endian: Endianness) {
-    let total_len = (12 + body.len()) as u32;
+    let total_len = u32::try_from(12 + body.len()).unwrap_or(u32::MAX);
     let write_u32 = |buf: &mut Vec<u8>, v: u32| match endian {
         Endianness::Little => buf.extend_from_slice(&v.to_le_bytes()),
         Endianness::Big => buf.extend_from_slice(&v.to_be_bytes()),
@@ -405,7 +405,11 @@ fn timestamp_to_ts_units(ts: Option<DateTime<Utc>>, ts_resol: u8) -> (u32, u32) 
                 .unwrap_or(u64::MAX)
         }
     };
-    ((raw >> 32) as u32, (raw & 0xFFFF_FFFF) as u32)
+    #[allow(clippy::cast_possible_truncation)]
+    let high = (raw >> 32) as u32;
+    #[allow(clippy::cast_possible_truncation)]
+    let low = (raw & 0xFFFF_FFFF) as u32;
+    (high, low)
 }
 
 pub fn encode_pcapng(interfaces: &[(LinkType, &str, u8)], packets: &[CapturedPacket], endian: Endianness) -> Vec<u8> {
@@ -430,7 +434,7 @@ pub fn encode_pcapng(interfaces: &[(LinkType, &str, u8)], packets: &[CapturedPac
     // IDBs
     for &(link_type, name, ts_resol) in interfaces {
         let mut idb = Vec::new();
-        push_u16(&mut idb, link_type.to_u32() as u16);
+        push_u16(&mut idb, u16::try_from(link_type.to_u32()).unwrap_or(u16::MAX));
         push_u16(&mut idb, 0);
         push_u32(&mut idb, 65535);
 
@@ -438,7 +442,7 @@ pub fn encode_pcapng(interfaces: &[(LinkType, &str, u8)], packets: &[CapturedPac
         if !name.is_empty() {
             let nb = name.as_bytes();
             push_u16(&mut idb, 2);
-            push_u16(&mut idb, nb.len() as u16);
+            push_u16(&mut idb, u16::try_from(nb.len()).unwrap_or(u16::MAX));
             idb.extend_from_slice(nb);
             let pad = (4 - (nb.len() % 4)) % 4;
             idb.extend(std::iter::repeat_n(0u8, pad));
@@ -467,8 +471,9 @@ pub fn encode_pcapng(interfaces: &[(LinkType, &str, u8)], packets: &[CapturedPac
         push_u32(&mut epb, iface_id);
         push_u32(&mut epb, ts_high);
         push_u32(&mut epb, ts_low);
-        push_u32(&mut epb, pkt.data.len() as u32);
-        push_u32(&mut epb, pkt.original_len.max(pkt.data.len() as u32));
+        let cap_len = u32::try_from(pkt.data.len()).unwrap_or(u32::MAX);
+        push_u32(&mut epb, cap_len);
+        push_u32(&mut epb, pkt.original_len.max(cap_len));
         epb.extend_from_slice(&pkt.data);
         let pad = (4 - (pkt.data.len() % 4)) % 4;
         epb.extend(std::iter::repeat_n(0u8, pad));

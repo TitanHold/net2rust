@@ -117,9 +117,9 @@ fn resolve_pid_live(pid: u32) -> RawProcessMeta {
 
 fn query_full_image_name(handle: HANDLE) -> Option<String> {
     let mut buf = vec![0u16; 1024];
-    let mut len = buf.len() as u32;
+    let mut len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
     // SAFETY: `handle` is an open process handle and `buf` is a mutable UTF-16 buffer of `len` elements.
-    let ok = unsafe { QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) };
+    let ok = unsafe { QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &raw mut len) };
     if ok.is_ok() && len > 0 {
         Some(String::from_utf16_lossy(&buf[..len as usize]))
     } else {
@@ -141,14 +141,14 @@ fn query_module_file_name(handle: HANDLE) -> Option<String> {
 fn query_process_user(proc_handle: HANDLE) -> Option<String> {
     let mut token = HANDLE::default();
     // SAFETY: `proc_handle` is a valid process handle and `token` is a stack output handle for `TOKEN_QUERY`.
-    if unsafe { OpenProcessToken(proc_handle, TOKEN_QUERY, &mut token) }.is_err() {
+    if unsafe { OpenProcessToken(proc_handle, TOKEN_QUERY, &raw mut token) }.is_err() {
         return None;
     }
     let _token_guard = HandleGuard(token);
 
     let mut needed = 0u32;
     // SAFETY: Passing `None` and length `0` queries the required `TokenUser` buffer size into `needed`.
-    let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut needed) };
+    let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &raw mut needed) };
     if needed == 0 {
         return None;
     }
@@ -160,8 +160,8 @@ fn query_process_user(proc_handle: HANDLE) -> Option<String> {
             token,
             TokenUser,
             Some(aligned.as_mut_ptr().cast::<c_void>()),
-            (aligned.len() * 8) as u32,
-            &mut needed,
+            u32::try_from(aligned.len() * 8).unwrap_or(u32::MAX),
+            &raw mut needed,
         )
     }
     .is_err()
@@ -188,10 +188,10 @@ fn query_process_user(proc_handle: HANDLE) -> Option<String> {
             PCWSTR::null(),
             psid,
             None,
-            &mut name_len,
+            &raw mut name_len,
             None,
-            &mut dom_len,
-            &mut sid_use,
+            &raw mut dom_len,
+            &raw mut sid_use,
         )
     };
     if name_len == 0 {
@@ -206,14 +206,14 @@ fn query_process_user(proc_handle: HANDLE) -> Option<String> {
             PCWSTR::null(),
             psid,
             Some(PWSTR(name_buf.as_mut_ptr())),
-            &mut name_len,
+            &raw mut name_len,
             if dom_len > 0 {
                 Some(PWSTR(dom_buf.as_mut_ptr()))
             } else {
                 None
             },
-            &mut dom_len,
-            &mut sid_use,
+            &raw mut dom_len,
+            &raw mut sid_use,
         )
     };
     if res.is_err() {
@@ -243,7 +243,7 @@ fn query_owner_module(pid: u32, info: &[u64; 16]) -> Option<(String, Option<Stri
             info.as_ptr(),
             TCPIP_OWNER_MODULE_INFO_BASIC,
             std::ptr::null_mut(),
-            &mut size,
+            &raw mut size,
         )
     };
     if rc != ERROR_INSUFFICIENT_BUFFER.0 || size == 0 {
@@ -263,7 +263,7 @@ fn query_owner_module(pid: u32, info: &[u64; 16]) -> Option<(String, Option<Stri
             info.as_ptr(),
             TCPIP_OWNER_MODULE_INFO_BASIC,
             aligned.as_mut_ptr().cast::<c_void>(),
-            &mut size,
+            &raw mut size,
         )
     };
     if rc2 != 0

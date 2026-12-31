@@ -75,7 +75,7 @@ fn minimal_pcap_bytes() -> Vec<u8> {
         0x00, 0x00,
     ]);
 
-    let len = frame.len() as u32;
+    let len = u32::try_from(frame.len()).unwrap_or(u32::MAX);
     out.extend_from_slice(&1700000000u32.to_le_bytes()); // ts_sec
     out.extend_from_slice(&0u32.to_le_bytes()); // ts_usec
     out.extend_from_slice(&len.to_le_bytes()); // incl_len

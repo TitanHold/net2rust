@@ -461,7 +461,7 @@ impl WlanBackend for OfflineMockRadioBackend {
         matching_indices.insert(insert_at, target_idx);
 
         for (new_pos, idx) in matching_indices.into_iter().enumerate() {
-            guard.fixtures.profiles[idx].position = new_pos as u32;
+            guard.fixtures.profiles[idx].position = u32::try_from(new_pos).unwrap_or(u32::MAX);
         }
         guard
             .mutation_log
@@ -495,7 +495,7 @@ impl WlanBackend for OfflineMockRadioBackend {
             .collect();
         per_iface.sort_by_key(|&i| guard.fixtures.profiles[i].position);
         for (new_pos, idx) in per_iface.into_iter().enumerate() {
-            guard.fixtures.profiles[idx].position = new_pos as u32;
+            guard.fixtures.profiles[idx].position = u32::try_from(new_pos).unwrap_or(u32::MAX);
         }
 
         guard

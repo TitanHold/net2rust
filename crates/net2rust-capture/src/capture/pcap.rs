@@ -141,13 +141,13 @@ pub fn parse_pcap_with_limit(
     let mut packets = Vec::new();
     let mut packet_no = 1u64;
 
-    while (cur.position() as usize) < data.len() {
+    while usize::try_from(cur.position()).unwrap_or(usize::MAX) < data.len() {
         if let Some(limit) = max_packets
             && packets.len() >= limit
         {
             break;
         }
-        let pos = cur.position() as usize;
+        let pos = usize::try_from(cur.position()).unwrap_or(usize::MAX);
         if data.len() - pos < 16 {
             return Err(NetError::ParseError(format!(
                 "truncated pcap packet header at offset {pos}: {} bytes remaining",
@@ -172,7 +172,7 @@ pub fn parse_pcap_with_limit(
             )));
         }
 
-        let payload_start = cur.position() as usize;
+        let payload_start = usize::try_from(cur.position()).unwrap_or(usize::MAX);
         let payload_end = payload_start
             .checked_add(incl_usize)
             .ok_or_else(|| NetError::ParseError("pcap payload offset overflow".to_string()))?;
@@ -219,7 +219,7 @@ pub fn encode_pcap<B: ByteOrder>(link_type: LinkType, scale: TimestampScale, pac
     for pkt in packets {
         let (ts_sec, ts_subsec) = match pkt.timestamp {
             Some(ts) => {
-                let secs = ts.timestamp().max(0) as u32;
+                let secs = u32::try_from(ts.timestamp().max(0)).unwrap_or(u32::MAX);
                 let nanos = ts.timestamp_subsec_nanos();
                 let subsec = match scale {
                     TimestampScale::Microseconds => nanos / 1_000,
@@ -229,7 +229,7 @@ pub fn encode_pcap<B: ByteOrder>(link_type: LinkType, scale: TimestampScale, pac
             }
             None => (0, 0),
         };
-        let incl_len = pkt.data.len() as u32;
+        let incl_len = u32::try_from(pkt.data.len()).unwrap_or(u32::MAX);
         let orig_len = pkt.original_len.max(incl_len);
         let _ = out.write_u32::<B>(ts_sec);
         let _ = out.write_u32::<B>(ts_subsec);
