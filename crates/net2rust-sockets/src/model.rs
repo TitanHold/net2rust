@@ -15,7 +15,7 @@ pub fn filetime_i64_to_utc(ft: i64) -> Option<DateTime<Utc>> {
     let rel_100ns = ft - FILETIME_UNIX_EPOCH_DIFF_100NS;
     let secs = rel_100ns / 10_000_000;
     let rem_100ns = rel_100ns % 10_000_000;
-    let nanos = (rem_100ns * 100) as u32;
+    let nanos = u32::try_from(rem_100ns * 100).unwrap_or(0);
     DateTime::from_timestamp(secs, nanos)
 }
 

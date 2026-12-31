@@ -74,7 +74,7 @@ pub fn filetime_to_utc(filetime: u64) -> Option<DateTime<Utc>> {
     }
     let since_unix = filetime - UNIX_EPOCH_IN_100NS;
     let secs = (since_unix / 10_000_000) as i64;
-    let nanos = ((since_unix % 10_000_000) * 100) as u32;
+    let nanos = u32::try_from((since_unix % 10_000_000) * 100).unwrap_or(0);
     DateTime::<Utc>::from_timestamp(secs, nanos)
 }
 

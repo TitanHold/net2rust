@@ -246,7 +246,7 @@ impl TcpStreamReassembler {
                             timestamp_marks.push((start_off, ts));
                         }
                         data.extend_from_slice(&slice[already..already + take]);
-                        cursor_rel = data.len() as u32;
+                        cursor_rel = u32::try_from(data.len()).unwrap_or(u32::MAX);
                     }
                     continue;
                 }
@@ -279,7 +279,7 @@ impl TcpStreamReassembler {
                     timestamp_marks.push((start_off, ts));
                 }
                 data.extend_from_slice(&slice[..take]);
-                cursor_rel = cursor_rel.saturating_add(take as u32);
+                cursor_rel = cursor_rel.saturating_add(u32::try_from(take).unwrap_or(u32::MAX));
             }
 
             if !data.is_empty() {

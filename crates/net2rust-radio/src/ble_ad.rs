@@ -45,7 +45,7 @@ pub fn encode_ad_sections(sections: &[(u8, Vec<u8>)]) -> Vec<u8> {
         if total_len > u8::MAX as usize {
             continue;
         }
-        out.push(total_len as u8);
+        out.push(u8::try_from(total_len).unwrap_or(u8::MAX));
         out.push(*ad_type);
         out.extend_from_slice(data);
     }

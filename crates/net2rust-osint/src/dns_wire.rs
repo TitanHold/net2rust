@@ -171,7 +171,7 @@ pub fn encode_dns_name(name: &str) -> NetResult<Vec<u8>> {
                 "invalid DNS label '{label}' in '{name}'"
             )));
         }
-        out.push(label.len() as u8);
+        out.push(u8::try_from(label.len()).unwrap_or(u8::MAX));
         out.extend_from_slice(label.as_bytes());
     }
     out.push(0u8);

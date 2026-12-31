@@ -176,7 +176,7 @@ mod win32_icmp {
 
         let reply_bytes = size_of::<ICMP_ECHO_REPLY>() + payload.len().max(32) + 64;
         let mut reply_buf = vec![0u64; reply_bytes.div_ceil(8)];
-        let timeout_ms = timeout.as_millis().clamp(1, u32::MAX as u128) as u32;
+        let timeout_ms = u32::try_from(timeout.as_millis().clamp(1, u128::from(u32::MAX))).unwrap_or(u32::MAX);
         let req_ptr = if payload.is_empty() {
             ptr::null()
         } else {
@@ -196,7 +196,7 @@ mod win32_icmp {
                 req_len,
                 opt_ptr,
                 reply_buf.as_mut_ptr().cast::<c_void>(),
-                (reply_buf.len() * 8) as u32,
+                u32::try_from(reply_buf.len() * 8).unwrap_or(u32::MAX),
                 timeout_ms,
             )
         };
@@ -275,7 +275,7 @@ mod win32_icmp {
 
         let reply_bytes = size_of::<ICMPV6_ECHO_REPLY_LH>() + payload.len().max(32) + 64;
         let mut reply_buf = vec![0u64; reply_bytes.div_ceil(8)];
-        let timeout_ms = timeout.as_millis().clamp(1, u32::MAX as u128) as u32;
+        let timeout_ms = u32::try_from(timeout.as_millis().clamp(1, u128::from(u32::MAX))).unwrap_or(u32::MAX);
         let req_ptr = if payload.is_empty() {
             ptr::null()
         } else {
@@ -296,7 +296,7 @@ mod win32_icmp {
                 req_len,
                 opt_ptr,
                 reply_buf.as_mut_ptr().cast::<c_void>(),
-                (reply_buf.len() * 8) as u32,
+                u32::try_from(reply_buf.len() * 8).unwrap_or(u32::MAX),
                 timeout_ms,
             )
         };

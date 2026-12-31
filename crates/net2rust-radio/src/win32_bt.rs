@@ -152,7 +152,7 @@ fn winrt_datetime_to_utc(universal_time: i64) -> DateTime<Utc> {
     const UNIX_EPOCH_100NS: i64 = 116_444_736_000_000_000;
     let unix_100ns = universal_time.saturating_sub(UNIX_EPOCH_100NS);
     let secs = unix_100ns.div_euclid(10_000_000);
-    let nanos = (unix_100ns.rem_euclid(10_000_000) * 100) as u32;
+    let nanos = u32::try_from(unix_100ns.rem_euclid(10_000_000) * 100).unwrap_or(0);
     Utc.timestamp_opt(secs, nanos).single().unwrap_or_else(Utc::now)
 }
 
@@ -173,7 +173,7 @@ fn guid_to_ble_uuid(g: &GUID) -> String {
         && g.data4 == [0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb]
         && (g.data1 & 0xFFFF_0000) == 0
     {
-        return format_uuid16(g.data1 as u16);
+        return format_uuid16(u16::try_from(g.data1).unwrap_or(0));
     }
     let mut be = [0u8; 16];
     be[0..4].copy_from_slice(&g.data1.to_be_bytes());
@@ -228,11 +228,11 @@ impl Win32BluetoothBackend {
 
     fn open_radio_handles(&self) -> NetResult<Vec<HandleGuard>> {
         let params = BLUETOOTH_FIND_RADIO_PARAMS {
-            dwSize: size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32,
+            dwSize: u32::try_from(size_of::<BLUETOOTH_FIND_RADIO_PARAMS>()).unwrap_or(u32::MAX),
         };
         let mut first_handle = HANDLE::default();
         // SAFETY: `params.dwSize` matches `BLUETOOTH_FIND_RADIO_PARAMS` and `first_handle` is a valid mutable stack handle.
-        let find = unsafe { BluetoothFindFirstRadio(&params, &mut first_handle) }
+        let find = unsafe { BluetoothFindFirstRadio(&raw const params, &raw mut first_handle) }
             .map_err(|e| map_bt_win32_err(&e, "BluetoothFindFirstRadio"))?;
         let find_guard = RadioFindGuard(find);
 
@@ -244,7 +244,7 @@ impl Win32BluetoothBackend {
         loop {
             let mut next_handle = HANDLE::default();
             // SAFETY: `find_guard.0` is an open `HBLUETOOTH_RADIO_FIND` handle and `next_handle` is a valid output pointer.
-            match unsafe { BluetoothFindNextRadio(find_guard.0, &mut next_handle) } {
+            match unsafe { BluetoothFindNextRadio(find_guard.0, &raw mut next_handle) } {
                 Ok(()) => {
                     if !next_handle.is_invalid() {
                         handles.push(HandleGuard(next_handle));
@@ -270,11 +270,11 @@ impl BluetoothBackend for Win32BluetoothBackend {
         let mut radios = Vec::with_capacity(handles.len());
         for h in handles {
             let mut info = BLUETOOTH_RADIO_INFO {
-                dwSize: size_of::<BLUETOOTH_RADIO_INFO>() as u32,
+                dwSize: u32::try_from(size_of::<BLUETOOTH_RADIO_INFO>()).unwrap_or(u32::MAX),
                 ..Default::default()
             };
             // SAFETY: `h.0` is a valid radio `HANDLE` and `info.dwSize` is initialized to `size_of::<BLUETOOTH_RADIO_INFO>()`.
-            let rc = unsafe { BluetoothGetRadioInfo(h.0, &mut info) };
+            let rc = unsafe { BluetoothGetRadioInfo(h.0, &raw mut info) };
             if rc != ERROR_SUCCESS.0 {
                 continue;
             }
@@ -297,7 +297,7 @@ impl BluetoothBackend for Win32BluetoothBackend {
 
         for radio in handles {
             let search = BLUETOOTH_DEVICE_SEARCH_PARAMS {
-                dwSize: size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32,
+                dwSize: u32::try_from(size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>()).unwrap_or(u32::MAX),
                 fReturnAuthenticated: true.into(),
                 fReturnRemembered: true.into(),
                 fReturnUnknown: true.into(),
@@ -308,12 +308,12 @@ impl BluetoothBackend for Win32BluetoothBackend {
             };
 
             let mut dev_info = BLUETOOTH_DEVICE_INFO {
-                dwSize: size_of::<BLUETOOTH_DEVICE_INFO>() as u32,
+                dwSize: u32::try_from(size_of::<BLUETOOTH_DEVICE_INFO>()).unwrap_or(u32::MAX),
                 ..Default::default()
             };
 
             // SAFETY: `search.dwSize` and `dev_info.dwSize` match their Win32 struct sizes and `radio.0` is a live radio handle.
-            let find = match unsafe { BluetoothFindFirstDevice(&search, &mut dev_info) } {
+            let find = match unsafe { BluetoothFindFirstDevice(&raw const search, &raw mut dev_info) } {
                 Ok(f) => DeviceFindGuard(f),
                 Err(e) if e.code() == HRESULT::from_win32(ERROR_NO_MORE_ITEMS.0) => continue,
                 Err(e) => return Err(map_bt_win32_err(&e, "BluetoothFindFirstDevice")),
@@ -321,9 +321,9 @@ impl BluetoothBackend for Win32BluetoothBackend {
 
             loop {
                 let mut refreshed = dev_info;
-                refreshed.dwSize = size_of::<BLUETOOTH_DEVICE_INFO>() as u32;
+                refreshed.dwSize = u32::try_from(size_of::<BLUETOOTH_DEVICE_INFO>()).unwrap_or(u32::MAX);
                 // SAFETY: `radio.0` is a valid radio handle and `refreshed` is an initialized `BLUETOOTH_DEVICE_INFO` with `dwSize` set.
-                let _ = unsafe { BluetoothGetDeviceInfo(Some(radio.0), &mut refreshed) };
+                let _ = unsafe { BluetoothGetDeviceInfo(Some(radio.0), &raw mut refreshed) };
 
                 // SAFETY: `BLUETOOTH_ADDRESS` union field `ullLong` is a plain `u64` integer valid for any bit pattern.
                 let addr_u64 = unsafe { refreshed.Address.Anonymous.ullLong };
@@ -342,11 +342,11 @@ impl BluetoothBackend for Win32BluetoothBackend {
                 );
 
                 dev_info = BLUETOOTH_DEVICE_INFO {
-                    dwSize: size_of::<BLUETOOTH_DEVICE_INFO>() as u32,
+                    dwSize: u32::try_from(size_of::<BLUETOOTH_DEVICE_INFO>()).unwrap_or(u32::MAX),
                     ..Default::default()
                 };
                 // SAFETY: `find.0` is an open `HBLUETOOTH_DEVICE_FIND` handle and `dev_info.dwSize` is initialized.
-                match unsafe { BluetoothFindNextDevice(find.0, &mut dev_info) } {
+                match unsafe { BluetoothFindNextDevice(find.0, &raw mut dev_info) } {
                     Ok(()) => {}
                     Err(e) if e.code() == HRESULT::from_win32(ERROR_NO_MORE_ITEMS.0) => break,
                     Err(_) => break,
@@ -396,7 +396,11 @@ impl BluetoothBackend for Win32BluetoothBackend {
 
                         let adv = args.Advertisement()?;
                         let local_name = adv.LocalName().map(|h| h.to_string_lossy()).unwrap_or_default();
-                        let flags = adv.Flags().ok().and_then(|f| f.Value().ok()).map(|f| f.0 as u8);
+                        let flags = adv
+                            .Flags()
+                            .ok()
+                            .and_then(|f| f.Value().ok())
+                            .map(|f| u8::try_from(f.0).unwrap_or(u8::MAX));
 
                         let mut service_uuids = Vec::new();
                         if let Ok(uuids) = adv.ServiceUuids() {

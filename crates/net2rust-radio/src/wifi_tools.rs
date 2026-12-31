@@ -1390,7 +1390,7 @@ impl ActionCommand for HostedNetworkStartAction {
                         "'max_peers' must be in range 1..=100".to_string(),
                     ));
                 }
-                Some(n as u32)
+                Some(u32::try_from(n).unwrap_or(u32::MAX))
             }
         };
 

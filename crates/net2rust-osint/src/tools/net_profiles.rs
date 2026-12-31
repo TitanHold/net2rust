@@ -496,7 +496,7 @@ pub mod win32_backend {
             let mut slot: [Option<INetworkConnection>; 1] = [None];
             let mut fetched = 0u32;
             // SAFETY: `slot` and `fetched` are valid stack targets for COM `Next`.
-            let res = unsafe { enum_conns.Next(&mut slot, Some(&mut fetched)) };
+            let res = unsafe { enum_conns.Next(&mut slot, Some(&raw mut fetched)) };
             if res.is_err() || fetched == 0 {
                 break;
             }
@@ -530,8 +530,9 @@ pub mod win32_backend {
             let mut merged = collect_registry_profiles(&sig_macs)?;
 
             let _com_guard = ComApartmentGuard::init_multithreaded()?;
+            let nlm_clsid = NetworkListManager;
             // SAFETY: COM apartment is initialized by `_com_guard` on this thread.
-            let nlm: INetworkListManager = unsafe { CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL) }
+            let nlm: INetworkListManager = unsafe { CoCreateInstance(&raw const nlm_clsid, None, CLSCTX_ALL) }
                 .map_err(|e| NetError::Internal(format!("CoCreateInstance(NetworkListManager) failed: {e}")))?;
             // SAFETY: `nlm` is a valid COM interface on this thread.
             let enum_nets = unsafe { nlm.GetNetworks(NLM_ENUM_NETWORK_ALL) }
@@ -541,7 +542,7 @@ pub mod win32_backend {
                 let mut slot: [Option<INetwork>; 1] = [None];
                 let mut fetched = 0u32;
                 // SAFETY: `slot` and `fetched` are valid stack locations; `S_FALSE` yields `fetched == 0`.
-                let res = unsafe { enum_nets.Next(&mut slot, Some(&mut fetched)) };
+                let res = unsafe { enum_nets.Next(&mut slot, Some(&raw mut fetched)) };
                 if res.is_err() || fetched == 0 {
                     break;
                 }
@@ -579,15 +580,16 @@ pub mod win32_backend {
                 let mut conn_lo = 0u32;
                 let mut conn_hi = 0u32;
                 // SAFETY: `net` is a live `INetwork` interface and all four `u32` out-pointers reference valid stack locals.
-                let com_last_conn: Option<DateTime<Utc>> =
-                    if unsafe { net.GetTimeCreatedAndConnected(&mut c_lo, &mut c_hi, &mut conn_lo, &mut conn_hi) }
-                        .is_ok()
-                    {
-                        let ft = ((conn_hi as u64) << 32) | (conn_lo as u64);
-                        filetime_to_utc(ft)
-                    } else {
-                        None
-                    };
+                let com_last_conn: Option<DateTime<Utc>> = if unsafe {
+                    net.GetTimeCreatedAndConnected(&raw mut c_lo, &raw mut c_hi, &raw mut conn_lo, &raw mut conn_hi)
+                }
+                .is_ok()
+                {
+                    let ft = ((conn_hi as u64) << 32) | (conn_lo as u64);
+                    filetime_to_utc(ft)
+                } else {
+                    None
+                };
 
                 let adapter_guids = collect_com_network_connections(&net);
                 let macs = sig_macs.get(&guid).cloned().unwrap_or_default();
@@ -642,8 +644,9 @@ pub mod win32_backend {
             dry_run: bool,
         ) -> NetResult<NetProfileActionResult> {
             let _com_guard = ComApartmentGuard::init_multithreaded()?;
+            let nlm_clsid = NetworkListManager;
             // SAFETY: COM apartment initialized by `_com_guard`.
-            let nlm: INetworkListManager = unsafe { CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL) }
+            let nlm: INetworkListManager = unsafe { CoCreateInstance(&raw const nlm_clsid, None, CLSCTX_ALL) }
                 .map_err(|e| NetError::Internal(format!("CoCreateInstance(NetworkListManager) failed: {e}")))?;
 
             let target_net: INetwork = if let Some(ref pid) = target.profile_id {
@@ -661,7 +664,7 @@ pub mod win32_backend {
                     let mut slot: [Option<INetwork>; 1] = [None];
                     let mut fetched = 0u32;
                     // SAFETY: valid stack buffers for COM `Next`.
-                    let res = unsafe { enum_nets.Next(&mut slot, Some(&mut fetched)) };
+                    let res = unsafe { enum_nets.Next(&mut slot, Some(&raw mut fetched)) };
                     if res.is_err() || fetched == 0 {
                         break;
                     }
@@ -696,7 +699,7 @@ pub mod win32_backend {
                 if let Ok(aguid) = parse_win32_guid(&adapter_guid_str) {
                     let mut candidate = NET_LUID_LH::default();
                     // SAFETY: `aguid` and `candidate` are valid stack locals.
-                    if unsafe { ConvertInterfaceGuidToLuid(&aguid, &mut candidate) } == ERROR_SUCCESS {
+                    if unsafe { ConvertInterfaceGuidToLuid(&raw const aguid, &raw mut candidate) } == ERROR_SUCCESS {
                         luid = Some(candidate);
                         break;
                     }
@@ -729,7 +732,7 @@ pub mod win32_backend {
 
             let mut if_index = 0u32;
             // SAFETY: `resolved_luid` and `if_index` are valid stack locals.
-            let idx_err = unsafe { ConvertInterfaceLuidToIndex(&resolved_luid, &mut if_index) };
+            let idx_err = unsafe { ConvertInterfaceLuidToIndex(&raw const resolved_luid, &raw mut if_index) };
             if idx_err != ERROR_SUCCESS {
                 return Err(NetError::Internal(format!(
                     "ConvertInterfaceLuidToIndex failed with Win32 error {}",
@@ -742,7 +745,7 @@ pub mod win32_backend {
             } else {
                 let mut alias_buf = [0u16; 257];
                 // SAFETY: `resolved_luid` is valid and `alias_buf` holds 257 UTF-16 code units.
-                if unsafe { ConvertInterfaceLuidToAlias(&resolved_luid, &mut alias_buf) } == ERROR_SUCCESS {
+                if unsafe { ConvertInterfaceLuidToAlias(&raw const resolved_luid, &mut alias_buf) } == ERROR_SUCCESS {
                     let len = alias_buf.iter().position(|&c| c == 0).unwrap_or(alias_buf.len());
                     String::from_utf16_lossy(&alias_buf[..len])
                 } else {
@@ -769,7 +772,7 @@ pub mod win32_backend {
                 ..Default::default()
             };
             // SAFETY: `row` is zero-initialized with valid `dwIndex`.
-            let get_rc = unsafe { GetIfEntry(&mut row) };
+            let get_rc = unsafe { GetIfEntry(&raw mut row) };
             if get_rc != ERROR_SUCCESS.0 {
                 if get_rc == ERROR_ACCESS_DENIED.0 {
                     return Err(NetError::PermissionDenied(
@@ -787,7 +790,7 @@ pub mod win32_backend {
                 MIB_IF_ADMIN_STATUS_DOWN
             };
             // SAFETY: `row` was populated by `GetIfEntry` with updated `dwAdminStatus`.
-            let set_rc = unsafe { SetIfEntry(&row) };
+            let set_rc = unsafe { SetIfEntry(&raw const row) };
             if set_rc == ERROR_SUCCESS.0 {
                 return Ok(NetProfileActionResult {
                     applied: true,

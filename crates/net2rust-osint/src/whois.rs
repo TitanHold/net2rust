@@ -232,7 +232,7 @@ pub fn ip_range_to_cidrs(start: IpAddr, end: IpAddr) -> Vec<String> {
                 if cur as u64 + step > u32::MAX as u64 {
                     break;
                 }
-                cur = (cur as u64 + step) as u32;
+                cur = u32::try_from(u64::from(cur) + step).unwrap_or(u32::MAX);
             }
             out
         }

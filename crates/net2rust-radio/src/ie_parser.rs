@@ -272,9 +272,9 @@ fn parse_ht_cap(payload: &[u8], out: &mut ParsedIes) {
     for ss in 0..4usize {
         let mask = payload[3 + ss];
         if mask != 0 {
-            nss = (ss + 1) as u8;
-            let highest_bit = 7 - mask.leading_zeros() as u8;
-            max_mcs = (ss as u8) * 8 + highest_bit;
+            nss = u8::try_from(ss + 1).unwrap_or(u8::MAX);
+            let highest_bit = 7 - u8::try_from(mask.leading_zeros()).unwrap_or(7);
+            max_mcs = u8::try_from(ss).unwrap_or(0) * 8 + highest_bit;
         }
     }
     let nss = nss.max(1);
@@ -973,7 +973,7 @@ mod tests {
     fn ie(id: u8, payload: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(2 + payload.len());
         out.push(id);
-        out.push(payload.len() as u8);
+        out.push(u8::try_from(payload.len()).unwrap_or(u8::MAX));
         out.extend_from_slice(payload);
         out
     }

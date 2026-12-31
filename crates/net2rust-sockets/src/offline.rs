@@ -182,7 +182,7 @@ fn build_synthetic_tcp4_table_bytes() -> Vec<u8> {
     ];
 
     let mut buf = vec![0u8; 8 + rows.len() * 160];
-    buf[0..4].copy_from_slice(&(rows.len() as u32).to_le_bytes());
+    buf[0..4].copy_from_slice(&u32::try_from(rows.len()).unwrap_or(u32::MAX).to_le_bytes());
     for (idx, (state, laddr, lport, raddr, rport, pid, ft)) in rows.iter().enumerate() {
         let base = 8 + idx * 160;
         buf[base..base + 4].copy_from_slice(&state.to_le_bytes());
@@ -220,7 +220,7 @@ fn build_synthetic_udp4_table_bytes() -> Vec<u8> {
         (Ipv4Addr::LOCALHOST, 68u16, 1100u32),
     ];
     let mut buf = vec![0u8; 8 + rows.len() * 160];
-    buf[0..4].copy_from_slice(&(rows.len() as u32).to_le_bytes());
+    buf[0..4].copy_from_slice(&u32::try_from(rows.len()).unwrap_or(u32::MAX).to_le_bytes());
     for (idx, (laddr, lport, pid)) in rows.iter().enumerate() {
         let base = 8 + idx * 160;
         buf[base..base + 4].copy_from_slice(&laddr.octets());

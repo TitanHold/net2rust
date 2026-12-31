@@ -163,7 +163,8 @@ mod win32_arp {
         }
 
         // SAFETY: `table_ptr` is non-null and points to a readable `MIB_IPNET_TABLE2` header.
-        let count = unsafe { ptr::addr_of!((*table_ptr).NumEntries).read() } as usize;
+        let t_ref = unsafe { &*table_ptr };
+        let count = t_ref.NumEntries as usize;
         if count == 0 {
             return Vec::new();
         }
@@ -189,7 +190,9 @@ mod win32_arp {
                 continue;
             }
             // SAFETY: `si_family == AF_INET` guarantees the `Ipv4` union arm is active.
-            let raw_ip = unsafe { row.Address.Ipv4.sin_addr.S_un.S_addr };
+            let ipv4 = unsafe { row.Address.Ipv4 };
+            // SAFETY: `sin_addr.S_un.S_addr` is a plain `u32` view inside the active IPv4 address.
+            let raw_ip = unsafe { ipv4.sin_addr.S_un.S_addr };
             let ip = win32_u32_to_ipv4(raw_ip);
             let state = match row.State {
                 s if s == NlnsReachable => "Reachable",
@@ -213,7 +216,7 @@ mod win32_arp {
     pub fn read_arp_table() -> NetResult<Vec<ArpEntry>> {
         let mut table_ptr: *mut MIB_IPNET_TABLE2 = ptr::null_mut();
         // SAFETY: `table_ptr` receives a Win32-allocated `MIB_IPNET_TABLE2`.
-        let err = unsafe { GetIpNetTable2(AF_INET, &mut table_ptr) };
+        let err = unsafe { GetIpNetTable2(AF_INET, &raw mut table_ptr) };
         if err != NO_ERROR {
             return Err(NetError::NetworkError(format!(
                 "GetIpNetTable2 failed with Win32 error {}",
@@ -234,7 +237,7 @@ mod win32_arp {
                 ipv4_to_win32_u32(target),
                 0,
                 mac_buf.as_mut_ptr().cast::<c_void>(),
-                &mut phy_len,
+                &raw mut phy_len,
             )
         };
         if rc == NO_ERROR.0 && phy_len == 6 {
@@ -257,7 +260,7 @@ mod win32_arp {
                 )));
             }
             buf = vec![0u64; (buf_size as usize).div_ceil(8)];
-            buf_size = (buf.len().saturating_mul(8)) as u32;
+            buf_size = u32::try_from(buf.len().saturating_mul(8)).unwrap_or(u32::MAX);
             // SAFETY: `buf` is 8-byte aligned and sized `buf_size` bytes.
             let rc = unsafe {
                 GetAdaptersAddresses(
@@ -265,7 +268,7 @@ mod win32_arp {
                     GAA_FLAG_INCLUDE_PREFIX,
                     None,
                     Some(buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>()),
-                    &mut buf_size,
+                    &raw mut buf_size,
                 )
             };
             if rc == ERROR_SUCCESS.0 {
@@ -423,14 +426,14 @@ pub fn expand_cidr_hosts(cidr: CidrV4, max_hosts: usize) -> NetResult<Vec<Ipv4Ad
     } else {
         total.saturating_sub(2)
     };
-    if scannable as usize > max_hosts {
+    if usize::try_from(scannable).unwrap_or(usize::MAX) > max_hosts {
         return Err(NetError::InvalidInput(format!(
             "CIDR {cidr} expands to {scannable} hosts, exceeding safety limit {max_hosts}"
         )));
     }
     let net_u32 = u32::from(cidr.network());
     let bcast_u32 = u32::from(cidr.broadcast());
-    let mut ips = Vec::with_capacity(scannable as usize);
+    let mut ips = Vec::with_capacity(usize::try_from(scannable).unwrap_or(usize::MAX));
     if cidr.prefix_len() >= 31 {
         for raw in net_u32..=bcast_u32 {
             ips.push(Ipv4Addr::from(raw));

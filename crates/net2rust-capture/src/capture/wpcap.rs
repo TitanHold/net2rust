@@ -186,71 +186,68 @@ impl WpcapLibrary {
     pub fn load() -> NetResult<Arc<Self>> {
         let lib = load_wpcap_library_handle()?;
         // SAFETY: All symbols match standard Npcap/libpcap C ABI signatures verified against wpcap.dll.
-        unsafe {
-            let pcap_findalldevs = *lib
-                .get::<FnPcapFindAllDevs>(b"pcap_findalldevs\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_findalldevs: {e}")))?;
-            let pcap_freealldevs = *lib
-                .get::<FnPcapFreeAllDevs>(b"pcap_freealldevs\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_freealldevs: {e}")))?;
-            let pcap_create = *lib
-                .get::<FnPcapCreate>(b"pcap_create\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_create: {e}")))?;
-            let pcap_set_snaplen = *lib
-                .get::<FnPcapSetSnaplen>(b"pcap_set_snaplen\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_set_snaplen: {e}")))?;
-            let pcap_set_promisc = *lib
-                .get::<FnPcapSetPromisc>(b"pcap_set_promisc\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_set_promisc: {e}")))?;
-            let pcap_set_timeout = *lib
-                .get::<FnPcapSetTimeout>(b"pcap_set_timeout\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_set_timeout: {e}")))?;
-            let pcap_set_rfmon = *lib
-                .get::<FnPcapSetRfmon>(b"pcap_set_rfmon\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_set_rfmon: {e}")))?;
-            let pcap_can_set_rfmon = *lib
-                .get::<FnPcapCanSetRfmon>(b"pcap_can_set_rfmon\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_can_set_rfmon: {e}")))?;
-            let pcap_activate = *lib
-                .get::<FnPcapActivate>(b"pcap_activate\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_activate: {e}")))?;
-            let pcap_next_ex = *lib
-                .get::<FnPcapNextEx>(b"pcap_next_ex\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_next_ex: {e}")))?;
-            let pcap_close = *lib
-                .get::<FnPcapClose>(b"pcap_close\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_close: {e}")))?;
-            let pcap_datalink = *lib
-                .get::<FnPcapDatalink>(b"pcap_datalink\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_datalink: {e}")))?;
-            let pcap_geterr = *lib
-                .get::<FnPcapGetErr>(b"pcap_geterr\0")
-                .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_geterr: {e}")))?;
+        let pcap_findalldevs = *unsafe { lib.get::<FnPcapFindAllDevs>(b"pcap_findalldevs\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_findalldevs: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_freealldevs = *unsafe { lib.get::<FnPcapFreeAllDevs>(b"pcap_freealldevs\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_freealldevs: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_create = *unsafe { lib.get::<FnPcapCreate>(b"pcap_create\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_create: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_set_snaplen = *unsafe { lib.get::<FnPcapSetSnaplen>(b"pcap_set_snaplen\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_set_snaplen: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_set_promisc = *unsafe { lib.get::<FnPcapSetPromisc>(b"pcap_set_promisc\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_set_promisc: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_set_timeout = *unsafe { lib.get::<FnPcapSetTimeout>(b"pcap_set_timeout\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_set_timeout: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_set_rfmon = *unsafe { lib.get::<FnPcapSetRfmon>(b"pcap_set_rfmon\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_set_rfmon: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_can_set_rfmon = *unsafe { lib.get::<FnPcapCanSetRfmon>(b"pcap_can_set_rfmon\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_can_set_rfmon: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_activate = *unsafe { lib.get::<FnPcapActivate>(b"pcap_activate\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_activate: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_next_ex = *unsafe { lib.get::<FnPcapNextEx>(b"pcap_next_ex\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_next_ex: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_close = *unsafe { lib.get::<FnPcapClose>(b"pcap_close\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_close: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_datalink = *unsafe { lib.get::<FnPcapDatalink>(b"pcap_datalink\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_datalink: {e}")))?;
+        // SAFETY: Standard Npcap/libpcap C ABI signature verified against wpcap.dll.
+        let pcap_geterr = *unsafe { lib.get::<FnPcapGetErr>(b"pcap_geterr\0") }
+            .map_err(|e| NetError::DriverUnavailable(format!("missing pcap_geterr: {e}")))?;
 
-            Ok(Arc::new(Self {
-                _lib: lib,
-                pcap_findalldevs,
-                pcap_freealldevs,
-                pcap_create,
-                pcap_set_snaplen,
-                pcap_set_promisc,
-                pcap_set_timeout,
-                pcap_set_rfmon,
-                pcap_can_set_rfmon,
-                pcap_activate,
-                pcap_next_ex,
-                pcap_close,
-                pcap_datalink,
-                pcap_geterr,
-            }))
-        }
+        Ok(Arc::new(Self {
+            _lib: lib,
+            pcap_findalldevs,
+            pcap_freealldevs,
+            pcap_create,
+            pcap_set_snaplen,
+            pcap_set_promisc,
+            pcap_set_timeout,
+            pcap_set_rfmon,
+            pcap_can_set_rfmon,
+            pcap_activate,
+            pcap_next_ex,
+            pcap_close,
+            pcap_datalink,
+            pcap_geterr,
+        }))
     }
 
     pub fn list_interfaces(&self) -> NetResult<Vec<(String, Option<String>)>> {
         let mut alldevs: *mut PcapIfT = std::ptr::null_mut();
         let mut errbuf = [0i8; PCAP_ERRBUF_SIZE];
         // SAFETY: Valid pointers for `alldevs` and `errbuf`.
-        let rc = unsafe { (self.pcap_findalldevs)(&mut alldevs, errbuf.as_mut_ptr()) };
+        let rc = unsafe { (self.pcap_findalldevs)(&raw mut alldevs, errbuf.as_mut_ptr()) };
         if rc != 0 {
             // SAFETY: `errbuf` is zero-initialized (`PCAP_ERRBUF_SIZE` bytes) and libpcap NUL-terminates any diagnostic string written on failure.
             let msg = unsafe { CStr::from_ptr(errbuf.as_ptr()) }
@@ -367,11 +364,11 @@ pub fn capture_live(req: &CaptureRequest, timeout: Duration) -> NetResult<Vec<Ca
 
     let snaplen = checked_snaplen(req.snaplen)?;
     // SAFETY: Valid `pcap_t` handle prior to `pcap_activate`.
-    unsafe {
-        (lib.pcap_set_snaplen)(handle.ptr, snaplen);
-        (lib.pcap_set_promisc)(handle.ptr, if req.promiscuous { 1 } else { 0 });
-        (lib.pcap_set_timeout)(handle.ptr, 100);
-    }
+    unsafe { (lib.pcap_set_snaplen)(handle.ptr, snaplen) };
+    // SAFETY: Valid `pcap_t` handle prior to `pcap_activate`.
+    unsafe { (lib.pcap_set_promisc)(handle.ptr, if req.promiscuous { 1 } else { 0 }) };
+    // SAFETY: Valid `pcap_t` handle prior to `pcap_activate`.
+    unsafe { (lib.pcap_set_timeout)(handle.ptr, 100) };
 
     if req.monitor_mode {
         // SAFETY: Valid `pcap_t` handle prior to activation.
@@ -418,7 +415,7 @@ pub fn capture_live(req: &CaptureRequest, timeout: Duration) -> NetResult<Vec<Ca
         let mut pkt_hdr: *const PcapPkthdr = std::ptr::null();
         let mut pkt_data: *const u8 = std::ptr::null();
         // SAFETY: Valid activated handle and output pointers.
-        let rc = unsafe { (lib.pcap_next_ex)(handle.ptr, &mut pkt_hdr, &mut pkt_data) };
+        let rc = unsafe { (lib.pcap_next_ex)(handle.ptr, &raw mut pkt_hdr, &raw mut pkt_data) };
         match rc {
             1 => {
                 if pkt_hdr.is_null() || pkt_data.is_null() {

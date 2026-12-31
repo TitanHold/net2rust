@@ -117,7 +117,7 @@ pub(crate) fn quote_prev_memo(
         pos -= 1;
     };
     memo.quote_prev[start_pos][qidx] = match res {
-        Some(p) => (p as u32) + 1,
+        Some(p) => u32::try_from(p).unwrap_or(u32::MAX - 1).saturating_add(1),
         None => u32::MAX,
     };
     res
@@ -171,7 +171,7 @@ pub(crate) fn raw_bracket_match_memo(bytes: &[u8], end: usize, memo: &mut JsonCo
                     && depth == top_d
                 {
                     stack.pop();
-                    memo.raw_bracket_match[top_end] = (open_pos as u32) + 1;
+                    memo.raw_bracket_match[top_end] = u32::try_from(open_pos).unwrap_or(u32::MAX - 1).saturating_add(1);
                     if stack.is_empty() {
                         return Some(open_pos);
                     }

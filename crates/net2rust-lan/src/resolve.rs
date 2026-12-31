@@ -88,7 +88,7 @@ mod win32_dns {
         let res = WSA_INIT.get_or_init(|| {
             let mut wsa = WSADATA::default();
             // SAFETY: `wsa` is zero-initialized and valid for writing by WSAStartup(2.2).
-            let rc = unsafe { WSAStartup(0x0202, &mut wsa) };
+            let rc = unsafe { WSAStartup(0x0202, &raw mut wsa) };
             if rc == 0 { Ok(()) } else { Err(rc) }
         });
         res.map_err(|rc| NetError::NetworkError(format!("WSAStartup failed with code {rc}")))
@@ -131,8 +131,8 @@ mod win32_dns {
             GetAddrInfoW(
                 PCWSTR::from_raw(wide_host.as_ptr()),
                 PCWSTR::null(),
-                Some(&hints),
-                &mut head,
+                Some(&raw const hints),
+                &raw mut head,
             )
         };
         if rc != 0 {
@@ -196,7 +196,7 @@ mod win32_dns {
                 unsafe {
                     GetNameInfoW(
                         sa_ptr,
-                        socklen_t(size_of::<SOCKADDR_IN>() as i32),
+                        socklen_t(i32::try_from(size_of::<SOCKADDR_IN>()).unwrap_or(i32::MAX)),
                         Some(&mut host_buf),
                         None,
                         NI_NAMEREQD as i32,
@@ -216,7 +216,7 @@ mod win32_dns {
                 unsafe {
                     GetNameInfoW(
                         sa_ptr,
-                        socklen_t(size_of::<SOCKADDR_IN6>() as i32),
+                        socklen_t(i32::try_from(size_of::<SOCKADDR_IN6>()).unwrap_or(i32::MAX)),
                         Some(&mut host_buf),
                         None,
                         NI_NAMEREQD as i32,
@@ -325,7 +325,7 @@ impl BatchResolverProvider {
                     mac: item.mac,
                     vendor,
                     status: "Resolved".to_string(),
-                    duration_ms: started.elapsed().as_millis() as u64,
+                    duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 },
                 Ok(None) => ResolveRecord {
                     query: item.query.clone(),
@@ -334,7 +334,7 @@ impl BatchResolverProvider {
                     mac: item.mac,
                     vendor,
                     status: "Not Found".to_string(),
-                    duration_ms: started.elapsed().as_millis() as u64,
+                    duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 },
                 Err(_) => ResolveRecord {
                     query: item.query.clone(),
@@ -343,7 +343,7 @@ impl BatchResolverProvider {
                     mac: item.mac,
                     vendor,
                     status: "Error".to_string(),
-                    duration_ms: started.elapsed().as_millis() as u64,
+                    duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 },
             }
         } else if let Ok(mac) = MacAddr::parse(trimmed) {
@@ -355,7 +355,7 @@ impl BatchResolverProvider {
                 mac: Some(mac),
                 vendor: v,
                 status: "Resolved".to_string(),
-                duration_ms: started.elapsed().as_millis() as u64,
+                duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             }
         } else {
             match self.dns.forward_lookup(trimmed) {
@@ -366,7 +366,7 @@ impl BatchResolverProvider {
                     mac: item.mac,
                     vendor,
                     status: "Resolved".to_string(),
-                    duration_ms: started.elapsed().as_millis() as u64,
+                    duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 },
                 Ok(_) => ResolveRecord {
                     query: item.query.clone(),
@@ -375,7 +375,7 @@ impl BatchResolverProvider {
                     mac: item.mac,
                     vendor,
                     status: "Not Found".to_string(),
-                    duration_ms: started.elapsed().as_millis() as u64,
+                    duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 },
                 Err(_) => ResolveRecord {
                     query: item.query.clone(),
@@ -384,7 +384,7 @@ impl BatchResolverProvider {
                     mac: item.mac,
                     vendor,
                     status: "Error".to_string(),
-                    duration_ms: started.elapsed().as_millis() as u64,
+                    duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 },
             }
         }

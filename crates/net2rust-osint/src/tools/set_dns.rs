@@ -345,14 +345,14 @@ pub mod win32_backend {
 
     /// Converts a WinSock `SOCKET_ADDRESS` into `IpAddr` using `read_unaligned` and length guards.
     pub(crate) fn sockaddr_to_ip(sa: &SOCKET_ADDRESS) -> Option<IpAddr> {
-        if sa.lpSockaddr.is_null() || sa.iSockaddrLength < size_of::<SOCKADDR>() as i32 {
+        if sa.lpSockaddr.is_null() || sa.iSockaddrLength < i32::try_from(size_of::<SOCKADDR>()).unwrap_or(i32::MAX) {
             return None;
         }
         // SAFETY: `sa.lpSockaddr` is non-null and `iSockaddrLength >= size_of::<SOCKADDR>()`.
         // Using `read_unaligned` avoids creating unaligned references to WinSock buffers.
         let base = unsafe { read_unaligned(sa.lpSockaddr) };
         if base.sa_family == AF_INET {
-            if sa.iSockaddrLength < size_of::<SOCKADDR_IN>() as i32 {
+            if sa.iSockaddrLength < i32::try_from(size_of::<SOCKADDR_IN>()).unwrap_or(i32::MAX) {
                 return None;
             }
             // SAFETY: `sa.lpSockaddr` points to at least `size_of::<SOCKADDR_IN>()` bytes.
@@ -360,7 +360,7 @@ pub mod win32_backend {
             return Some(IpAddr::V4(Ipv4Addr::from(sin.sin_addr)));
         }
         if base.sa_family == AF_INET6 {
-            if sa.iSockaddrLength < size_of::<SOCKADDR_IN6>() as i32 {
+            if sa.iSockaddrLength < i32::try_from(size_of::<SOCKADDR_IN6>()).unwrap_or(i32::MAX) {
                 return None;
             }
             // SAFETY: `sa.lpSockaddr` points to at least `size_of::<SOCKADDR_IN6>()` bytes.
@@ -383,7 +383,7 @@ pub mod win32_backend {
                 ..Default::default()
             };
             // SAFETY: `settings` is zero-initialized with `Version = 1` and valid mutable pointer.
-            let err = unsafe { GetInterfaceDnsSettings(guid, &mut settings) };
+            let err = unsafe { GetInterfaceDnsSettings(guid, &raw mut settings) };
             if err == ERROR_SUCCESS {
                 Some(Self { settings, active: true })
             } else {
@@ -404,7 +404,7 @@ pub mod win32_backend {
         fn drop(&mut self) {
             if self.active {
                 // SAFETY: `GetInterfaceDnsSettings` returned `ERROR_SUCCESS` for `self.settings`.
-                unsafe { FreeInterfaceDnsSettings(&mut self.settings) };
+                unsafe { FreeInterfaceDnsSettings(&raw mut self.settings) };
             }
         }
     }
@@ -473,7 +473,7 @@ pub mod win32_backend {
 
         if let Ok(parsed_guid) = parse_win32_guid(iface) {
             // SAFETY: `parsed_guid` and `luid` are valid stack locals.
-            let err = unsafe { ConvertInterfaceGuidToLuid(&parsed_guid, &mut luid) };
+            let err = unsafe { ConvertInterfaceGuidToLuid(&raw const parsed_guid, &raw mut luid) };
             if err != ERROR_SUCCESS {
                 return Err(NetError::HardwareNotFound(format!(
                     "network interface GUID '{iface}' not found (Win32 error {})",
@@ -484,10 +484,10 @@ pub mod win32_backend {
         } else {
             let wide = to_wide_null(iface);
             // SAFETY: `wide` is null-terminated UTF-16 and lives across both FFI calls.
-            let err_alias = unsafe { ConvertInterfaceAliasToLuid(PCWSTR(wide.as_ptr()), &mut luid) };
+            let err_alias = unsafe { ConvertInterfaceAliasToLuid(PCWSTR(wide.as_ptr()), &raw mut luid) };
             if err_alias != ERROR_SUCCESS {
                 // SAFETY: fallback to NDIS interface name lookup using the same null-terminated buffer.
-                let err_name = unsafe { ConvertInterfaceNameToLuidW(PCWSTR(wide.as_ptr()), &mut luid) };
+                let err_name = unsafe { ConvertInterfaceNameToLuidW(PCWSTR(wide.as_ptr()), &raw mut luid) };
                 if err_name != ERROR_SUCCESS {
                     return Err(NetError::HardwareNotFound(format!(
                         "network interface '{iface}' not found"
@@ -495,7 +495,7 @@ pub mod win32_backend {
                 }
             }
             // SAFETY: `luid` is valid and `guid` is an initialized stack local.
-            let err_guid = unsafe { ConvertInterfaceLuidToGuid(&luid, &mut guid) };
+            let err_guid = unsafe { ConvertInterfaceLuidToGuid(&raw const luid, &raw mut guid) };
             if err_guid != ERROR_SUCCESS {
                 return Err(NetError::HardwareNotFound(format!(
                     "failed to resolve GUID for interface '{iface}' (Win32 error {})",
@@ -506,7 +506,7 @@ pub mod win32_backend {
 
         let mut alias_buf = [0u16; 257];
         // SAFETY: `luid` is valid and `alias_buf` provides 257 UTF-16 code units.
-        let alias = if unsafe { ConvertInterfaceLuidToAlias(&luid, &mut alias_buf) } == ERROR_SUCCESS {
+        let alias = if unsafe { ConvertInterfaceLuidToAlias(&raw const luid, &mut alias_buf) } == ERROR_SUCCESS {
             let len = alias_buf.iter().position(|&c| c == 0).unwrap_or(alias_buf.len());
             String::from_utf16_lossy(&alias_buf[..len])
         } else {
@@ -526,7 +526,7 @@ pub mod win32_backend {
         for _attempt in 0..3 {
             let words = (byte_len as usize).div_ceil(8).max(1);
             buf_u64.resize(words, 0);
-            let ptr = buf_u64.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
+            let ptr = buf_u64.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
             // SAFETY: `buf_u64` provides 8-byte alignment matching `IP_ADAPTER_ADDRESSES_LH`
             // and capacity `words * 8 >= byte_len`.
             let rc = unsafe {
@@ -535,7 +535,7 @@ pub mod win32_backend {
                     GAA_FLAG_INCLUDE_ALL_INTERFACES,
                     None,
                     Some(ptr),
-                    &mut byte_len,
+                    &raw mut byte_len,
                 )
             };
             if rc == ERROR_SUCCESS.0 {
@@ -718,7 +718,7 @@ pub mod win32_backend {
             };
 
             // SAFETY: `wide_nameservers` is null-terminated UTF-16 and lives through `SetInterfaceDnsSettings`.
-            let err: WIN32_ERROR = unsafe { SetInterfaceDnsSettings(guid, &settings) };
+            let err: WIN32_ERROR = unsafe { SetInterfaceDnsSettings(guid, &raw const settings) };
             match err {
                 ERROR_SUCCESS => Ok(SetDnsApplyResult {
                     applied: true,

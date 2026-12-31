@@ -113,7 +113,7 @@ unsafe extern "system" fn etw_event_callback(event_record: *mut EVENT_RECORD) {
         timestamp_utc,
         header_process_id: header.ProcessId,
         activity_id,
-        is_64bit: (header.Flags & (EVENT_HEADER_FLAG_64_BIT_HEADER as u16)) != 0,
+        is_64bit: (header.Flags & u16::try_from(EVENT_HEADER_FLAG_64_BIT_HEADER).unwrap_or(u16::MAX)) != 0,
         user_data,
     };
 
@@ -144,7 +144,7 @@ impl EtwSessionGuard {
             unsafe {
                 let _ = EnableTraceEx2(
                     self.session_handle,
-                    &guid,
+                    &raw const guid,
                     EVENT_CONTROL_CODE_DISABLE_PROVIDER.0,
                     0,
                     0,
@@ -211,7 +211,7 @@ pub fn capture_provider_window(
         buf.fill(0);
         // SAFETY: `buf` is 8-byte aligned, zeroed, and sized >= `size_of::<EVENT_TRACE_PROPERTIES>() + session_name_utf16.len() * 2`.
         let props = unsafe { &mut *(buf.as_mut_ptr().cast::<EVENT_TRACE_PROPERTIES>()) };
-        props.Wnode.BufferSize = (buf.len() * 8) as u32;
+        props.Wnode.BufferSize = u32::try_from(buf.len() * 8).unwrap_or(u32::MAX);
         props.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
         props.Wnode.ClientContext = 2; // SystemTime (UTC FILETIME)
         props.LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
@@ -219,7 +219,7 @@ pub fn capture_provider_window(
         props.BufferSize = 64;
         props.MinimumBuffers = 2;
         props.MaximumBuffers = 16;
-        props.LoggerNameOffset = props_size as u32;
+        props.LoggerNameOffset = u32::try_from(props_size).unwrap_or(u32::MAX);
         props.LogFileNameOffset = 0;
     };
 
@@ -228,7 +228,7 @@ pub fn capture_provider_window(
     // SAFETY: `props_buf` holds an initialized `EVENT_TRACE_PROPERTIES` with trailing space for NUL-terminated `session_name_utf16`.
     let mut start_rc = unsafe {
         StartTraceW(
-            &mut session_handle,
+            &raw mut session_handle,
             PCWSTR(session_name_utf16.as_ptr()),
             props_buf.as_mut_ptr().cast::<EVENT_TRACE_PROPERTIES>(),
         )
@@ -248,7 +248,7 @@ pub fn capture_provider_window(
         // SAFETY: Retries `StartTraceW` with freshly re-initialized `props_buf` and NUL-terminated `session_name_utf16`.
         start_rc = unsafe {
             StartTraceW(
-                &mut session_handle,
+                &raw mut session_handle,
                 PCWSTR(session_name_utf16.as_ptr()),
                 props_buf.as_mut_ptr().cast::<EVENT_TRACE_PROPERTIES>(),
             )
@@ -279,9 +279,9 @@ pub fn capture_provider_window(
     let enable_rc = unsafe {
         EnableTraceEx2(
             guard.session_handle,
-            &provider,
+            &raw const provider,
             EVENT_CONTROL_CODE_ENABLE_PROVIDER.0,
-            TRACE_LEVEL_VERBOSE as u8,
+            u8::try_from(TRACE_LEVEL_VERBOSE).unwrap_or(u8::MAX),
             match_any_keyword,
             0,
             0,
@@ -325,7 +325,7 @@ pub fn capture_provider_window(
     logfile.Context = collector_ptr.cast::<c_void>();
 
     // SAFETY: `logfile` references a NUL-terminated `LoggerName`, valid `system` callbacks, and `collector_ptr` live until trace close.
-    let trace_handle = unsafe { OpenTraceW(&mut logfile) };
+    let trace_handle = unsafe { OpenTraceW(&raw mut logfile) };
     if trace_handle.Value == u64::MAX {
         // SAFETY: `OpenTraceW` failed, so no callbacks can run and `collector_ptr` is uniquely owned here.
         unsafe {
@@ -413,7 +413,7 @@ pub fn replay_etl_file(path: &Path, expected_provider: Option<&str>) -> NetResul
     logfile.Anonymous2.EventRecordCallback = Some(etw_event_callback);
 
     // SAFETY: `logfile` references NUL-terminated `wide_path`, valid `system` callbacks, and `collector_ptr` live until `CloseTrace`.
-    let trace_handle = unsafe { OpenTraceW(&mut logfile) };
+    let trace_handle = unsafe { OpenTraceW(&raw mut logfile) };
     if trace_handle.Value == u64::MAX {
         // SAFETY: `OpenTraceW` failed so no callbacks are active and `collector_ptr` is uniquely owned here.
         unsafe {

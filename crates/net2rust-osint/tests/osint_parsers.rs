@@ -364,7 +364,7 @@ fn test_dns_wire_all_10_rr_types_arpa_tcp_fallback_and_loop_guard() {
 
     // All 10 RR types via build_synthetic_dns_reply + decode_dns_response
     for (idx, &rr) in DnsRecordType::all().iter().enumerate() {
-        let tx = 0x1000 + idx as u16;
+        let tx = 0x1000 + u16::try_from(idx).unwrap_or(u16::MAX);
         let qname = if rr == DnsRecordType::PTR {
             "34.216.184.93.in-addr.arpa"
         } else {
@@ -437,7 +437,7 @@ fn test_dns_wire_all_10_rr_types_arpa_tcp_fallback_and_loop_guard() {
         stream.read_exact(&mut qbuf).expect("read tcp query");
         let tx = u16::from_be_bytes([qbuf[0], qbuf[1]]);
         let resp = build_synthetic_dns_reply(tx, "example.com", DnsRecordType::TXT.to_qtype());
-        let _ = stream.write_all(&(resp.len() as u16).to_be_bytes());
+        let _ = stream.write_all(&u16::try_from(resp.len()).unwrap_or(u16::MAX).to_be_bytes());
         let _ = stream.write_all(&resp);
         let _ = stream.flush();
     });

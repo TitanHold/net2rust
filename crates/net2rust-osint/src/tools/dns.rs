@@ -74,7 +74,7 @@ pub fn query_dns_records(
             trimmed.to_string()
         };
 
-        let tx_id = 0x4200u16.wrapping_add(idx as u16);
+        let tx_id = 0x4200u16.wrapping_add(u16::try_from(idx).unwrap_or(u16::MAX));
         let msg = query_dns_with_fallback(transport, server, &qname, rr_type, tx_id, timeout)?;
         let rcode_name = rcode_description(msg.rcode).to_string();
         for ans in msg.answers {
@@ -193,7 +193,7 @@ pub fn build_synthetic_dns_reply(tx_id: u16, qname: &str, qtype: u16) -> Vec<u8>
         // TXT -> v=spf1 -all
         16 => {
             let txt = b"v=spf1 -all";
-            rdata.push(txt.len() as u8);
+            rdata.push(u8::try_from(txt.len()).unwrap_or(u8::MAX));
             rdata.extend_from_slice(txt);
         }
         // SOA
@@ -242,7 +242,7 @@ pub fn build_synthetic_dns_reply(tx_id: u16, qname: &str, qtype: u16) -> Vec<u8>
         pkt.extend_from_slice(&qtype.to_be_bytes());
         pkt.extend_from_slice(&1u16.to_be_bytes()); // IN
         pkt.extend_from_slice(&3600u32.to_be_bytes()); // TTL
-        pkt.extend_from_slice(&(rdata.len() as u16).to_be_bytes());
+        pkt.extend_from_slice(&u16::try_from(rdata.len()).unwrap_or(u16::MAX).to_be_bytes());
         pkt.extend_from_slice(&rdata);
     }
     let _ = decode_dns_response(&pkt, tx_id);
