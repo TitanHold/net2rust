@@ -126,7 +126,7 @@ pub enum Commands {
     /// List all 55 tools and 13 mutating ActionCommands
     #[command(name = "list-tools", visible_aliases = ["list", "catalog"])]
     ListTools(ListToolsArgs),
-    /// Launch native Win32 or cross-platform Iced GUI binary
+    /// Launch cross-platform Iced GUI binary
     Gui(GuiArgs),
     /// Invoke a policy-gated mutating ActionCommand directly by ID
     Action(ActionArgs),
